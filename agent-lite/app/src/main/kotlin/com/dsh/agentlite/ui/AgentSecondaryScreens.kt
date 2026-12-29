@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,7 +61,11 @@ internal fun AgentSettingsScreen(
   onBack: () -> Unit
 ) {
   val scrollState = rememberScrollState()
-  AgentCouiTheme(themeMode = state.themeMode, paletteId = state.paletteId) { dark, _, _ ->
+  AgentCouiTheme(
+    themeMode = state.themeMode,
+    paletteId = state.paletteId,
+    perfMode = state.perfMode
+  ) { dark, _, _ ->
     AgentCouiPage(
       title = "设置",
       scrollState = scrollState,
@@ -89,6 +94,7 @@ internal fun AgentSettingsScreen(
 class AgentLoginUiState {
   var themeMode by mutableStateOf(CouiSpecs.MODE_SYSTEM)
   var paletteId by mutableStateOf(CouiSpecs.CURATED_PALETTES[0].id)
+  var perfMode by mutableStateOf("auto")
   var loggedIn by mutableStateOf(false)
   var currentText by mutableStateOf("当前未登录")
   var name by mutableStateOf("")
@@ -118,7 +124,11 @@ internal fun AgentLoginScreen(
   cb: AgentLoginCallbacks
 ) {
   val scrollState = rememberScrollState()
-  AgentCouiTheme(themeMode = state.themeMode, paletteId = state.paletteId) { dark, _, scheme ->
+  AgentCouiTheme(
+    themeMode = state.themeMode,
+    paletteId = state.paletteId,
+    perfMode = state.perfMode
+  ) { dark, _, scheme ->
     AgentCouiPage(
       title = "登录账号",
       scrollState = scrollState,
@@ -162,6 +172,7 @@ internal fun AgentLoginScreen(
         }
       }
     ) { innerPadding ->
+      val isLandscape = rememberIsLandscapeLayout()
       Column(
         modifier = Modifier
           .fillMaxSize()
@@ -169,99 +180,125 @@ internal fun AgentLoginScreen(
           .padding(innerPadding)
           .padding(bottom = 28.dp)
       ) {
-        CouiGroup(title = "账号状态") {
-          CouiItem(
-            icon = { AgentGlyphIcon(AgentGlyph.AccountWallet, dark) },
-            title = { CouiText(text = if (state.loggedIn) "已登录" else "未登录", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-            summary = { CouiText(text = state.currentText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
-          )
-          if (state.message.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-              AgentStatusPill(
-                text = state.message,
-                bg = if (state.messageError) agentErrBg(dark) else agentOkBg(dark),
-                fg = if (state.messageError) agentErrText(dark) else agentOkText(dark)
-              )
-            }
-          }
-        }
-
-        CouiGroup(title = "账号凭据") {
-          CouiTextField(
-            value = state.name,
-            onValueChange = { state.name = it },
-            enabled = !state.busy,
-            title = "账号名",
-            placeholder = "输入字母或数字账号名",
-            dark = dark
-          )
-          CouiDivider()
-          CouiTextField(
-            value = state.key,
-            onValueChange = { state.key = it },
-            enabled = !state.busy,
-            title = "账号密钥",
-            placeholder = "输入账号密钥",
-            visualTransformation = if (state.showKey) VisualTransformation.None else PasswordVisualTransformation(),
-            dark = dark
-          )
-          CouiDivider()
-          CouiItem(
-            title = { CouiText(text = "显示密钥", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-            trailing = { CouiCheckbox(checked = state.showKey) },
-            onClick = { state.showKey = !state.showKey }
-          )
-          CouiDivider()
-          Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-          ) {
-            CouiButton(
-              modifier = Modifier.fillMaxWidth(),
-              style = CouiButtonStyle.Primary,
-              enabled = !state.busy,
-              dark = dark,
-              onClick = cb::onLogin
+        AgentSymmetricRow(
+          isLandscape = isLandscape,
+          left = {
+            CouiGroup(
+              modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+              title = if (isLandscape) "账号状态与说明" else "账号状态"
             ) {
-              CouiText(text = if (state.busy) "处理中…" else "登录", kind = CouiTextKind.Button)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              CouiButton(
-                modifier = Modifier.weight(1f),
-                style = CouiButtonStyle.Secondary,
-                enabled = !state.busy,
-                dark = dark,
-                onClick = { state.confirmRegister = true }
-              ) {
-                CouiText(text = "注册新账号", kind = CouiTextKind.Button)
-              }
-              CouiButton(
-                modifier = Modifier.weight(1f),
-                style = if (state.loggedIn) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
-                colors = if (state.loggedIn) agentDangerButtonColors(dark) else CouiButtonDefaults.secondaryColors(dark),
-                enabled = !state.busy,
-                dark = dark,
-                onClick = {
-                  if (state.loggedIn) state.confirmLogout = true else cb.onSkipOrLogout()
+              CouiItem(
+                icon = { AgentGlyphIcon(AgentGlyph.AccountWallet, dark) },
+                title = { CouiText(text = if (state.loggedIn) "已登录" else "未登录", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+                summary = { CouiText(text = state.currentText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
+              )
+              if (state.message.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                  AgentStatusPill(
+                    text = state.message,
+                    bg = if (state.messageError) agentErrBg(dark) else agentOkBg(dark),
+                    fg = if (state.messageError) agentErrText(dark) else agentOkText(dark)
+                  )
                 }
+              }
+              if (isLandscape) {
+                CouiDivider()
+                CouiItem(
+                  title = { CouiText(text = "不登录也可以用", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+                  summary = {
+                    CouiText(
+                      text = "点右侧「稍后再说」即可先在本机使用。\n· ${state.nameRule}\n· ${state.keyRule}",
+                      kind = CouiTextKind.ItemSummary,
+                      color = scheme.onSurfaceVariant
+                    )
+                  }
+                )
+              }
+            }
+          },
+          right = {
+            CouiGroup(
+              modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+              title = "账号凭据"
+            ) {
+              CouiTextField(
+                value = state.name,
+                onValueChange = { state.name = it },
+                enabled = !state.busy,
+                title = "账号名",
+                placeholder = "输入字母或数字账号名",
+                dark = dark
+              )
+              CouiDivider()
+              CouiTextField(
+                value = state.key,
+                onValueChange = { state.key = it },
+                enabled = !state.busy,
+                title = "账号密钥",
+                placeholder = "输入账号密钥",
+                visualTransformation = if (state.showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                dark = dark
+              )
+              CouiDivider()
+              CouiItem(
+                title = { CouiText(text = "显示密钥", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+                trailing = { CouiCheckbox(checked = state.showKey) },
+                onClick = { state.showKey = !state.showKey }
+              )
+              CouiDivider()
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
               ) {
-                CouiText(text = if (state.loggedIn) "退出登录" else "稍后再说", kind = CouiTextKind.Button)
+                CouiButton(
+                  modifier = Modifier.fillMaxWidth(),
+                  style = CouiButtonStyle.Primary,
+                  enabled = !state.busy,
+                  dark = dark,
+                  onClick = cb::onLogin
+                ) {
+                  CouiText(text = if (state.busy) "处理中…" else "登录", kind = CouiTextKind.Button)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  CouiButton(
+                    modifier = Modifier.weight(1f),
+                    style = CouiButtonStyle.Secondary,
+                    enabled = !state.busy,
+                    dark = dark,
+                    onClick = { state.confirmRegister = true }
+                  ) {
+                    CouiText(text = "注册新账号", kind = CouiTextKind.Button)
+                  }
+                  CouiButton(
+                    modifier = Modifier.weight(1f),
+                    style = if (state.loggedIn) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
+                    colors = if (state.loggedIn) agentDangerButtonColors(dark) else CouiButtonDefaults.secondaryColors(dark),
+                    enabled = !state.busy,
+                    dark = dark,
+                    onClick = {
+                      if (state.loggedIn) state.confirmLogout = true else cb.onSkipOrLogout()
+                    }
+                  ) {
+                    CouiText(text = if (state.loggedIn) "退出登录" else "稍后再说", kind = CouiTextKind.Button)
+                  }
+                }
               }
             }
           }
-        }
-
-        CouiGroup(title = "说明与提示") {
-          CouiItem(
-            title = { CouiText(text = "不登录也可以用", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-            summary = {
-              CouiText(
-                text = "点上方「稍后再说」即可先在本机使用。\n· ${state.nameRule}\n· ${state.keyRule}",
-                kind = CouiTextKind.ItemSummary,
-                color = scheme.onSurfaceVariant
-              )
-            }
-          )
+        )
+        if (!isLandscape) {
+          CouiGroup(title = "说明与提示") {
+            CouiItem(
+              title = { CouiText(text = "不登录也可以用", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+              summary = {
+                CouiText(
+                  text = "点上方「稍后再说」即可先在本机使用。\n· ${state.nameRule}\n· ${state.keyRule}",
+                  kind = CouiTextKind.ItemSummary,
+                  color = scheme.onSurfaceVariant
+                )
+              }
+            )
+          }
         }
       }
     }
@@ -276,6 +313,7 @@ internal fun AgentLoginScreen(
 class AgentPurchaseUiState {
   var themeMode by mutableStateOf(CouiSpecs.MODE_SYSTEM)
   var paletteId by mutableStateOf(CouiSpecs.CURATED_PALETTES[0].id)
+  var perfMode by mutableStateOf("auto")
   var quotaText by mutableStateOf("")
   var hasKey by mutableStateOf(false)
   var keyLabel by mutableStateOf("")
@@ -301,13 +339,18 @@ internal fun AgentPurchaseScreen(
   cb: AgentPurchaseCallbacks
 ) {
   val scrollState = rememberScrollState()
-  AgentCouiTheme(themeMode = state.themeMode, paletteId = state.paletteId) { dark, _, scheme ->
+  AgentCouiTheme(
+    themeMode = state.themeMode,
+    paletteId = state.paletteId,
+    perfMode = state.perfMode
+  ) { dark, _, scheme ->
     AgentCouiPage(
       title = "额度充值",
       scrollState = scrollState,
       dark = dark,
       onBack = cb::onBack
     ) { innerPadding ->
+      val isLandscape = rememberIsLandscapeLayout()
       Column(
         modifier = Modifier
           .fillMaxSize()
@@ -315,107 +358,122 @@ internal fun AgentPurchaseScreen(
           .padding(innerPadding)
           .padding(bottom = 28.dp)
       ) {
-        CouiGroup(
-          title = "第一步：在 DeepSeek 官方页面充值",
-          footer = "付款由您本人在 DeepSeek 官方网页完成，本软件不代收任何费用。"
-        ) {
-          val packs = listOf(
-            "体验充值 · 约 ￥5" to "适合先试一试，按实际使用量扣费",
-            "日常充值 · 约 ￥18" to "适合平时每天帮忙点手机",
-            "常用充值 · 约 ￥48" to "适合经常使用，余额随时在官方可查"
-          )
-          packs.forEachIndexed { idx, (title, note) ->
-            CouiItem(
-              icon = { AgentGlyphIcon(AgentGlyph.TokenBars, dark) },
-              title = { CouiText(text = title, kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-              summary = { CouiText(text = note, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-              trailing = { CouiChevron() },
-              onClick = cb::onOpenBuyPage
-            )
-            if (idx < packs.lastIndex) CouiDivider(startIndent = 56.dp)
-          }
-          CouiDivider()
-          Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            CouiButton(
-              modifier = Modifier.fillMaxWidth(),
-              style = CouiButtonStyle.Primary,
-              dark = dark,
-              onClick = cb::onOpenBuyPage
+        AgentSymmetricRow(
+          isLandscape = isLandscape,
+          left = {
+            CouiGroup(
+              modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+              title = "第一步：在 DeepSeek 官方页面充值",
+              footer = if (isLandscape) null else "付款由您本人在 DeepSeek 官方网页完成，本软件不代收任何费用。"
             ) {
-              CouiText(text = "去 DeepSeek 官方充值页", kind = CouiTextKind.Button)
+              val packs = listOf(
+                "体验充值 · 约 ￥5" to "适合先试一试，按实际使用量扣费",
+                "日常充值 · 约 ￥18" to "适合平时每天帮忙点手机",
+                "常用充值 · 约 ￥48" to "适合经常使用，余额随时在官方可查"
+              )
+              packs.forEachIndexed { idx, (title, note) ->
+                CouiItem(
+                  icon = { AgentGlyphIcon(AgentGlyph.TokenBars, dark) },
+                  title = { CouiText(text = title, kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+                  summary = { CouiText(text = note, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+                  trailing = { CouiChevron() },
+                  onClick = cb::onOpenBuyPage
+                )
+                if (idx < packs.lastIndex) CouiDivider(startIndent = 56.dp)
+              }
+              if (isLandscape) Spacer(Modifier.weight(1f))
+              CouiDivider()
+              Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                CouiButton(
+                  modifier = Modifier.fillMaxWidth(),
+                  style = CouiButtonStyle.Primary,
+                  dark = dark,
+                  onClick = cb::onOpenBuyPage
+                ) {
+                  CouiText(text = "去 DeepSeek 官方充值页", kind = CouiTextKind.Button)
+                }
+              }
             }
-          }
-        }
-
-        CouiGroup(title = "第二步：创建并粘贴密钥") {
-          CouiItem(
-            icon = { AgentGlyphIcon(AgentGlyph.AuthLock, dark) },
-            title = { CouiText(text = "当前密钥状态", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-            summary = { CouiText(text = state.keyLabel, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
-          )
-          CouiDivider()
-          CouiTextField(
-            value = state.keyInput,
-            onValueChange = { state.keyInput = it },
-            enabled = !state.hasKey && !state.busy,
-            title = "粘贴您的密钥",
-            placeholder = "粘贴以 sk- 开头的密钥",
-            dark = dark
-          )
-          CouiDivider()
-          CouiItem(
-            title = { CouiText(text = "省心单模型模式", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-            summary = { CouiText(text = "统一使用一个主模型，避免额外按量扣费", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-            trailing = {
-              CouiSwitch(
-                checked = state.singleModel,
-                onCheckedChange = { checked ->
-                  state.singleModel = checked
-                  cb.onSingleModelChanged(checked)
-                },
+          },
+          right = {
+            CouiGroup(
+              modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+              title = "第二步：创建并粘贴密钥"
+            ) {
+              CouiItem(
+                icon = { AgentGlyphIcon(AgentGlyph.AuthLock, dark) },
+                title = { CouiText(text = "当前密钥状态", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+                summary = { CouiText(text = state.keyLabel, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
+              )
+              CouiDivider()
+              CouiTextField(
+                value = state.keyInput,
+                onValueChange = { state.keyInput = it },
+                enabled = !state.hasKey && !state.busy,
+                title = "粘贴您的密钥",
+                placeholder = "粘贴以 sk- 开头的密钥",
                 dark = dark
               )
-            }
-          )
-          CouiDivider()
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-          ) {
-            CouiButton(
-              modifier = Modifier.weight(1f),
-              style = CouiButtonStyle.Secondary,
-              enabled = !state.busy,
-              dark = dark,
-              onClick = cb::onOpenKeysPage
-            ) {
-              CouiText(text = "去创建密钥", kind = CouiTextKind.Button)
-            }
-            CouiButton(
-              modifier = Modifier.weight(1f),
-              style = CouiButtonStyle.Primary,
-              enabled = !state.busy,
-              dark = dark,
-              onClick = cb::onSaveOrClearKey
-            ) {
-              CouiText(
-                text = if (state.busy) "验证中…" else if (state.hasKey) "更换密钥" else "保存并启用",
-                kind = CouiTextKind.Button
+              CouiDivider()
+              CouiItem(
+                title = { CouiText(text = "省心单模型模式", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+                summary = { CouiText(text = "统一使用一个主模型，避免额外按量扣费", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+                trailing = {
+                  CouiSwitch(
+                    checked = state.singleModel,
+                    onCheckedChange = { checked ->
+                      state.singleModel = checked
+                      cb.onSingleModelChanged(checked)
+                    },
+                    dark = dark
+                  )
+                }
               )
+              if (isLandscape) Spacer(Modifier.weight(1f))
+              CouiDivider()
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                CouiButton(
+                  modifier = Modifier.weight(1f),
+                  style = CouiButtonStyle.Secondary,
+                  enabled = !state.busy,
+                  dark = dark,
+                  onClick = cb::onOpenKeysPage
+                ) {
+                  CouiText(text = "去创建密钥", kind = CouiTextKind.Button)
+                }
+                CouiButton(
+                  modifier = Modifier.weight(1f),
+                  style = CouiButtonStyle.Primary,
+                  enabled = !state.busy,
+                  dark = dark,
+                  onClick = cb::onSaveOrClearKey
+                ) {
+                  CouiText(
+                    text = if (state.busy) "验证中…" else if (state.hasKey) "更换密钥" else "保存并启用",
+                    kind = CouiTextKind.Button
+                  )
+                }
+              }
+              if (state.message.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                  AgentStatusPill(
+                    text = state.message,
+                    bg = if (state.messageError) agentErrBg(dark) else agentOkBg(dark),
+                    fg = if (state.messageError) agentErrText(dark) else agentOkText(dark)
+                  )
+                }
+              }
             }
           }
-          if (state.message.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-              AgentStatusPill(
-                text = state.message,
-                bg = if (state.messageError) agentErrBg(dark) else agentOkBg(dark),
-                fg = if (state.messageError) agentErrText(dark) else agentOkText(dark)
-              )
-            }
-          }
-        }
+        )
 
-        CouiGroup(title = "当前状态") {
+        CouiGroup(
+          title = "当前状态",
+          footer = if (isLandscape) "付款由您本人在 DeepSeek 官方网页完成，本软件不代收任何费用。" else null
+        ) {
           CouiItem(
             title = { CouiText(text = state.currentKeyDesc, kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
             summary = { CouiText(text = state.quotaText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
@@ -434,6 +492,7 @@ internal fun AgentPurchaseScreen(
 class AgentAssistUiState {
   var themeMode by mutableStateOf(CouiSpecs.MODE_SYSTEM)
   var paletteId by mutableStateOf(CouiSpecs.CURATED_PALETTES[0].id)
+  var perfMode by mutableStateOf("auto")
   var hint by mutableStateOf("说出想让我帮你做的事，或直接打字输入")
   var input by mutableStateOf("")
   var micState by mutableIntStateOf(AGENT_MIC_IDLE)
@@ -451,7 +510,11 @@ internal fun AgentAssistScreen(
   cb: AgentAssistCallbacks
 ) {
   val sheetVisible = remember { mutableStateOf(true) }
-  AgentCouiTheme(themeMode = state.themeMode, paletteId = state.paletteId) { dark, _, scheme ->
+  AgentCouiTheme(
+    themeMode = state.themeMode,
+    paletteId = state.paletteId,
+    perfMode = state.perfMode
+  ) { dark, _, scheme ->
     Box(Modifier.fillMaxSize()) {
       CouiBottomSheet(
         visible = sheetVisible,
@@ -472,12 +535,13 @@ internal fun AgentAssistScreen(
           }
         )
       ) {
+        val isLandscape = rememberIsLandscapeLayout()
         val insetColors = CouiPageDefaults.themeColors(dark).copy(
           card = if (dark) Color(0x14FFFFFF) else Color(0xFFF3F4F6)
         )
         Column(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp)
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (isLandscape) 8.dp else 12.dp),
+          verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 12.dp)
         ) {
           val isRec = state.micState == AGENT_MIC_REC
           AgentStatusPill(
@@ -498,8 +562,8 @@ internal fun AgentAssistScreen(
               value = state.input,
               onValueChange = { state.input = it },
               placeholder = "例如：打开微信、把声音调大一点…",
-              minLines = 2,
-              maxLines = 4,
+              minLines = if (isLandscape) 1 else 2,
+              maxLines = if (isLandscape) 2 else 4,
               dark = dark
             )
           }
@@ -528,7 +592,7 @@ internal fun AgentAssistScreen(
               CouiText(text = "开始帮忙", kind = CouiTextKind.Button)
             }
           }
-          Spacer(Modifier.height(12.dp))
+          Spacer(Modifier.height(if (isLandscape) 4.dp else 12.dp))
         }
       }
     }

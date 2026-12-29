@@ -66,6 +66,7 @@ import com.itos.coui.backdrop.LocalCouiBackdrop
 import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.CouiFloatingSurface
 import com.itos.coui.effect.LocalCouiContourGlowEnabled
+import com.itos.coui.effect.LocalCouiLiveBlurEnabled
 import com.itos.coui.effect.rememberCouiSpotlight
 import com.itos.coui.effect.SpotlightPreset
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -138,7 +139,8 @@ fun SearchBar(
     val shape = CouiSearchBarDefaults.shape
     val bodyLayer = rememberGraphicsLayer()
     val cancelLayer = rememberGraphicsLayer()
-    val renderer = if (Build.VERSION.SDK_INT >= 34) remember { CouiFloatingRenderer.pair() } else null
+    val liveBlur = LocalCouiLiveBlurEnabled.current
+    val renderer = if (Build.VERSION.SDK_INT >= 34 && liveBlur) remember { CouiFloatingRenderer.pair() } else null
     val bodySource = remember { MutableInteractionSource() }
     val cancelSource = remember { MutableInteractionSource() }
     val press = rememberCouiPressMotion()

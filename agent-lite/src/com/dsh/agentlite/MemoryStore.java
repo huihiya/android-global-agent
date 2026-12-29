@@ -41,12 +41,30 @@ public final class MemoryStore {
         SyncClient.onMemoryAdded(ctx);   // 变更即触发增量上行（内部异步，不阻塞调用方）
     }
 
+    private static List<Item> sCache;
+    private static long sCacheMtime = -1L;
+    private static long sCacheLen = -1L;
+
+    private static void invalidateCache() {
+        sCache = null;
+        sCacheMtime = -1L;
+        sCacheLen = -1L;
+    }
+
     public static synchronized List<Item> list(Context ctx) {
+        File f = file(ctx);
+        if (!f.exists()) {
+            invalidateCache();
+            return new ArrayList<>();
+        }
+        long mtime = f.lastModified();
+        long len = f.length();
+        if (sCache != null && sCacheMtime == mtime && sCacheLen == len) {
+            return new ArrayList<>(sCache);
+        }
         List<Item> out = new ArrayList<>();
         try {
-            File f = file(ctx);
-            if (!f.exists()) return out;
-            byte[] buf = new byte[(int) f.length()];
+            byte[] buf = new byte[(int) len];
             java.io.FileInputStream in = new java.io.FileInputStream(f);
             int off = 0, n;
             while (off < buf.length && (n = in.read(buf, off, buf.length - off)) > 0) off += n;
@@ -59,8 +77,11 @@ public final class MemoryStore {
                 it.text = o.optString("text");
                 out.add(it);
             }
+            sCache = out;
+            sCacheMtime = mtime;
+            sCacheLen = len;
         } catch (Exception ignored) { }
-        return out;
+        return new ArrayList<>(out);
     }
 
     public static synchronized void delete(Context ctx, int index) {
@@ -84,10 +105,16 @@ public final class MemoryStore {
                 o.put("text", it.text);
                 arr.put(o);
             }
-            FileWriter w = new FileWriter(file(ctx), false);
+            File f = file(ctx);
+            FileWriter w = new FileWriter(f, false);
             w.write(arr.toString());
             w.close();
-        } catch (Exception ignored) { }
+            sCache = new ArrayList<>(all);
+            sCacheMtime = f.lastModified();
+            sCacheLen = f.length();
+        } catch (Exception ignored) {
+            invalidateCache();
+        }
     }
 
     /**

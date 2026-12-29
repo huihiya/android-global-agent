@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -56,12 +57,23 @@ fun CollapsingTopAppBar(
 ) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
+    val compactLandscape = LocalConfiguration.current.screenHeightDp < 480
     val hasSearchBar = searchBar != null
     val searchActive = hasSearchBar && searchState.active
     val titleColor = if (color == Color.Unspecified) CouiTheme.colorSchemeFor(dark).onSurface else color
-    val titleStyle = if (hasSearchBar) CouiTopAppBarDefaults.expandedTitleTextStyle() else remember(density) {
+    val searchTitleHeightDp = if (compactLandscape) 46.dp else CouiCollapsingAppBarDefaults.titleHeight
+    val titleOnlyHeightDp = if (compactLandscape) 46.dp else CouiCollapsingAppBarDefaults.titleOnlyHeight
+    val collapsedHeightDp = if (compactLandscape) 46.dp else CouiCollapsingAppBarDefaults.collapsedTitleHeight
+    val expandedOnlySizeDp = if (compactLandscape) 24.dp else CouiCollapsingAppBarDefaults.expandedTitleSize
+    val collapsedOnlySizeDp = if (compactLandscape) 24.dp else CouiCollapsingAppBarDefaults.collapsedTitleSize
+    val titleStyle = if (hasSearchBar) {
+        if (compactLandscape) remember(density) {
+            val typeface = Typeface.create(Typeface.create("sans-serif-semibold", Typeface.NORMAL), 700, false)
+            couiTextStyle(typeface, 700, with(density) { 24.dp.toPx() }, 1f, includeFontPadding = false, density = density)
+        } else CouiTopAppBarDefaults.expandedTitleTextStyle()
+    } else remember(density, expandedOnlySizeDp) {
         val typeface = Typeface.create(Typeface.create("sans-serif-semibold", Typeface.NORMAL), 700, false)
-        couiTextStyle(typeface, 700, with(density) { CouiCollapsingAppBarDefaults.expandedTitleSize.toPx() },
+        couiTextStyle(typeface, 700, with(density) { expandedOnlySizeDp.toPx() },
             1f, includeFontPadding = false, density = density)
     }
     val descent = remember(titleStyle, density) { Paint().apply {
@@ -70,25 +82,32 @@ fun CollapsingTopAppBar(
         textSize = with(density) { titleStyle.fontSize.toPx() }
     }.fontMetrics.descent }
     val titleHeight = with(density) {
-        (if (hasSearchBar) CouiCollapsingAppBarDefaults.titleHeight else CouiCollapsingAppBarDefaults.titleOnlyHeight)
+        (if (hasSearchBar) searchTitleHeightDp else titleOnlyHeightDp)
             .roundToPx().toFloat()
     }
-    val collapsedHeight = with(density) { CouiCollapsingAppBarDefaults.collapsedTitleHeight.roundToPx().toFloat() }
-    val titleBottom = with(density) { CouiCollapsingAppBarDefaults.titleBottom.toPx().toInt().toFloat() }
+    val collapsedHeight = with(density) { collapsedHeightDp.roundToPx().toFloat() }
+    val titleBottom = with(density) { (if (compactLandscape) 8.dp else CouiCollapsingAppBarDefaults.titleBottom).toPx().toInt().toFloat() }
     val start = with(density) {
-        (if (hasSearchBar) CouiCollapsingAppBarDefaults.titleStart else CouiCollapsingAppBarDefaults.titleOnlyStart)
-            .toPx().toInt().toFloat()
+        (when {
+            compactLandscape -> CouiCollapsingAppBarDefaults.titleOnlyStart
+            hasSearchBar -> CouiCollapsingAppBarDefaults.titleStart
+            else -> CouiCollapsingAppBarDefaults.titleOnlyStart
+        }).toPx().toInt().toFloat()
     }
-    val offset = state.offsetPx.coerceIn(0f, if (hasSearchBar) titleHeight else titleHeight - collapsedHeight)
-    val f = (offset / (titleHeight - collapsedHeight)).coerceIn(0f, 1f)
+    val maxOffset = if (hasSearchBar) titleHeight else (titleHeight - collapsedHeight).coerceAtLeast(0f)
+    val offset = state.offsetPx.coerceIn(0f, maxOffset)
+    val f = when {
+        hasSearchBar && compactLandscape -> (offset / titleHeight.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        titleHeight > collapsedHeight -> (offset / (titleHeight - collapsedHeight)).coerceIn(0f, 1f)
+        else -> 0f
+    }
     val titleFraction = if (hasSearchBar) f else CouiCollapsingAppBarDefaults.titleEasing.transform(f)
     val collapsedScale = if (hasSearchBar) .7f else
-        CouiCollapsingAppBarDefaults.collapsedTitleSize / CouiCollapsingAppBarDefaults.expandedTitleSize
+        collapsedOnlySizeDp / expandedOnlySizeDp
     val p = if (hasSearchBar) searchState.pageProgress.coerceIn(0f, 1f) else 0f
     val retainScrollShadow: () -> Boolean = remember(state) { { state.keepCollapsedOnSearchExit } }
     SideEffect {
-        state.updateRange(density, hasSearchBar, CouiCollapsingAppBarDefaults.titleOnlyHeight,
-            CouiCollapsingAppBarDefaults.collapsedTitleHeight)
+        state.updateRange(density, hasSearchBar, titleOnlyHeightDp, collapsedHeightDp, searchTitleHeightDp)
         state.updateSearch(hasSearchBar && searchState.expanded, searchActive)
         searchState.retainScrollShadow = if (hasSearchBar) retainScrollShadow else NoRetainScrollShadow
     }
@@ -119,13 +138,21 @@ fun CollapsingTopAppBar(
             val remainingTitle = (titleHeight - offset).coerceAtLeast(if (hasSearchBar) 0f else collapsedHeight)
             val searchY = remainingTitle
             layout(constraints.maxWidth, (searchY + (search?.height ?: 0)).roundToInt()) {
-                val expandedY = if (hasSearchBar) titleHeight - titleBottom - titleNode.height + descent
-                    else with(density) { CouiCollapsingAppBarDefaults.titleOnlyTop.toPx() }
-                val collapsedY = titleHeight - collapsedHeight +
-                    (collapsedHeight - titleNode.height * (if (hasSearchBar) 1f else collapsedScale)) / 2
+                val expandedY = when {
+                    compactLandscape -> (titleHeight - titleNode.height) / 2f
+                    hasSearchBar -> titleHeight - titleBottom - titleNode.height + descent
+                    else -> with(density) { CouiCollapsingAppBarDefaults.titleOnlyTop.toPx() }
+                }
+                val collapsedY = if (compactLandscape) {
+                    (titleHeight - titleNode.height) / 2f
+                } else {
+                    titleHeight - collapsedHeight +
+                        (collapsedHeight - titleNode.height * (if (hasSearchBar) 1f else collapsedScale)) / 2
+                }
                 val titleY = expandedY + (collapsedY - expandedY) * titleFraction - offset
-                titleNode.placeRelative((start - if (hasSearchBar) (8 * density.density) * f else 0f).roundToInt(),
-                    titleY.roundToInt())
+                val titleX = if (compactLandscape) start
+                    else start - if (hasSearchBar) (8 * density.density) * f else 0f
+                titleNode.placeRelative(titleX.roundToInt(), titleY.roundToInt())
                 search?.placeRelative(0, searchY.roundToInt())
             }
         }

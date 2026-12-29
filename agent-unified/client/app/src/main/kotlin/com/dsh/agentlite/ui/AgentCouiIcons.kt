@@ -1,9 +1,10 @@
 package com.dsh.agentlite.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -307,6 +308,8 @@ private fun violetHue(d: Boolean) = if (d) DualHue(Color(0xFF866BFF), Color(0xFF
 
 /**
  * Borderless ColorOS 17 dual-tone jewel list indicator icons (matching COUI-Demo & ColorOS Settings).
+ * Uses [drawWithCache] so [Path], [Brush], [Stroke] and ray geometry are built once per (glyph, dark, size)
+ * instead of allocating on every 165Hz draw frame.
  */
 @Composable
 internal fun AgentGlyphIcon(
@@ -315,131 +318,241 @@ internal fun AgentGlyphIcon(
   modifier: Modifier = Modifier,
   size: Dp = 24.dp
 ) {
-  Canvas(modifier.size(size)) {
-    val u = this.size.minDimension / 24f
-    fun grad(h: DualHue) = Brush.linearGradient(listOf(h.start, h.end), Offset.Zero, Offset(this.size.width, this.size.height))
-    when (glyph) {
-      AgentGlyph.HistoryClock -> {
-        val h = greenHue(dark)
-        drawCircle(h.soft.copy(alpha = 0.40f), 9.6f * u, Offset(12f * u, 12f * u))
-        drawCircle(grad(h), 7.5f * u, Offset(12f * u, 12f * u))
-        val p = Path().apply {
-          moveTo(12f * u, 8f * u); lineTo(12f * u, 12.2f * u); lineTo(15.2f * u, 13.9f * u)
-        }
-        drawPath(p, Color.White.copy(alpha = 0.95f), style = Stroke(2.0f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
-      }
-      AgentGlyph.AuthLock -> {
-        val h = blueHue(dark)
-        drawArc(
-          color = h.soft.copy(alpha = 0.65f),
-          startAngle = 180f, sweepAngle = 180f, useCenter = false,
-          topLeft = Offset(7.2f * u, 2.8f * u), size = Size(9.6f * u, 9.6f * u),
-          style = Stroke(2.4f * u, cap = StrokeCap.Round)
-        )
-        drawRoundRect(grad(h), Offset(4f * u, 9.8f * u), Size(16f * u, 11.4f * u), CornerRadius(3.5f * u))
-        drawCircle(Color.White.copy(alpha = 0.92f), 1.6f * u, Offset(12f * u, 14.4f * u))
-        drawLine(Color.White.copy(alpha = 0.92f), Offset(12f * u, 15.6f * u), Offset(12f * u, 18.2f * u), 1.8f * u, cap = StrokeCap.Round)
-      }
-      AgentGlyph.EcoShield, AgentGlyph.KeepAliveShield -> {
-        val h = if (glyph == AgentGlyph.EcoShield) cyanHue(dark) else greenHue(dark)
-        val p = Path().apply {
-          moveTo(12f * u, 2.6f * u)
-          lineTo(19.6f * u, 5.8f * u)
-          lineTo(19.6f * u, 11.8f * u)
-          cubicTo(19.6f * u, 16.6f * u, 16.2f * u, 19.8f * u, 12f * u, 21.4f * u)
-          cubicTo(7.8f * u, 19.8f * u, 4.4f * u, 16.6f * u, 4.4f * u, 11.8f * u)
-          lineTo(4.4f * u, 5.8f * u)
-          close()
-        }
-        drawPath(p, grad(h))
-        if (glyph == AgentGlyph.KeepAliveShield) {
-          val ck = Path().apply {
-            moveTo(8.4f * u, 12.2f * u); lineTo(11.0f * u, 14.8f * u); lineTo(15.8f * u, 9.6f * u)
+  Spacer(
+    modifier
+      .size(size)
+      .drawWithCache {
+        val u = this.size.minDimension / 24f
+        val endPt = Offset(this.size.width, this.size.height)
+        fun grad(h: DualHue) = Brush.linearGradient(listOf(h.start, h.end), Offset.Zero, endPt)
+
+        when (glyph) {
+          AgentGlyph.HistoryClock -> {
+            val h = greenHue(dark)
+            val g = grad(h)
+            val soft = h.soft.copy(alpha = 0.40f)
+            val center = Offset(12f * u, 12f * u)
+            val hands = Path().apply {
+              moveTo(12f * u, 8f * u); lineTo(12f * u, 12.2f * u); lineTo(15.2f * u, 13.9f * u)
+            }
+            val stroke = Stroke(2.0f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val white = Color.White.copy(alpha = 0.95f)
+            onDrawBehind {
+              drawCircle(soft, 9.6f * u, center)
+              drawCircle(g, 7.5f * u, center)
+              drawPath(hands, white, style = stroke)
+            }
           }
-          drawPath(ck, Color.White.copy(alpha = 0.95f), style = Stroke(2.1f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        } else {
-          drawCircle(Color.White.copy(alpha = 0.92f), 1.3f * u, Offset(12f * u, 8.8f * u))
-          drawLine(Color.White.copy(alpha = 0.92f), Offset(12f * u, 11.4f * u), Offset(12f * u, 16.2f * u), 2.0f * u, cap = StrokeCap.Round)
+          AgentGlyph.AuthLock -> {
+            val h = blueHue(dark)
+            val g = grad(h)
+            val arcColor = h.soft.copy(alpha = 0.65f)
+            val arcStroke = Stroke(2.4f * u, cap = StrokeCap.Round)
+            val white = Color.White.copy(alpha = 0.92f)
+            val arcTopLeft = Offset(7.2f * u, 2.8f * u)
+            val arcSize = Size(9.6f * u, 9.6f * u)
+            val bodyTopLeft = Offset(4f * u, 9.8f * u)
+            val bodySize = Size(16f * u, 11.4f * u)
+            val bodyCorner = CornerRadius(3.5f * u)
+            val dotCenter = Offset(12f * u, 14.4f * u)
+            val lineStart = Offset(12f * u, 15.6f * u)
+            val lineEnd = Offset(12f * u, 18.2f * u)
+            onDrawBehind {
+              drawArc(
+                color = arcColor,
+                startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                topLeft = arcTopLeft, size = arcSize,
+                style = arcStroke
+              )
+              drawRoundRect(g, bodyTopLeft, bodySize, bodyCorner)
+              drawCircle(white, 1.6f * u, dotCenter)
+              drawLine(white, lineStart, lineEnd, 1.8f * u, cap = StrokeCap.Round)
+            }
+          }
+          AgentGlyph.EcoShield, AgentGlyph.KeepAliveShield -> {
+            val h = if (glyph == AgentGlyph.EcoShield) cyanHue(dark) else greenHue(dark)
+            val g = grad(h)
+            val shield = Path().apply {
+              moveTo(12f * u, 2.6f * u)
+              lineTo(19.6f * u, 5.8f * u)
+              lineTo(19.6f * u, 11.8f * u)
+              cubicTo(19.6f * u, 16.6f * u, 16.2f * u, 19.8f * u, 12f * u, 21.4f * u)
+              cubicTo(7.8f * u, 19.8f * u, 4.4f * u, 16.6f * u, 4.4f * u, 11.8f * u)
+              lineTo(4.4f * u, 5.8f * u)
+              close()
+            }
+            if (glyph == AgentGlyph.KeepAliveShield) {
+              val ck = Path().apply {
+                moveTo(8.4f * u, 12.2f * u); lineTo(11.0f * u, 14.8f * u); lineTo(15.8f * u, 9.6f * u)
+              }
+              val ckStroke = Stroke(2.1f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+              val white = Color.White.copy(alpha = 0.95f)
+              onDrawBehind {
+                drawPath(shield, g)
+                drawPath(ck, white, style = ckStroke)
+              }
+            } else {
+              val white = Color.White.copy(alpha = 0.92f)
+              val dot = Offset(12f * u, 8.8f * u)
+              val s = Offset(12f * u, 11.4f * u)
+              val e = Offset(12f * u, 16.2f * u)
+              onDrawBehind {
+                drawPath(shield, g)
+                drawCircle(white, 1.3f * u, dot)
+                drawLine(white, s, e, 2.0f * u, cap = StrokeCap.Round)
+              }
+            }
+          }
+          AgentGlyph.MemorySpark -> {
+            val h = violetHue(dark)
+            val g = grad(h)
+            val star = Path().apply {
+              moveTo(10.8f * u, 3.4f * u)
+              quadraticTo(11.4f * u, 10.6f * u, 18.6f * u, 11.2f * u)
+              quadraticTo(11.4f * u, 11.8f * u, 10.8f * u, 19.0f * u)
+              quadraticTo(10.2f * u, 11.8f * u, 3.0f * u, 11.2f * u)
+              quadraticTo(10.2f * u, 10.6f * u, 10.8f * u, 3.4f * u)
+              close()
+            }
+            val soft = h.soft.copy(alpha = 0.72f)
+            val dot = Offset(18.6f * u, 5.8f * u)
+            onDrawBehind {
+              drawPath(star, g)
+              drawCircle(soft, 2.3f * u, dot)
+            }
+          }
+          AgentGlyph.AccountWallet -> {
+            val h = blueHue(dark)
+            val g = grad(h)
+            val soft = h.soft.copy(alpha = 0.45f)
+            val white = Color.White.copy(alpha = 0.90f)
+            val o1 = Offset(4.4f * u, 3.8f * u); val s1 = Size(15.2f * u, 8.8f * u); val c1 = CornerRadius(3.0f * u)
+            val o2 = Offset(2.6f * u, 6.8f * u); val s2 = Size(18.8f * u, 13.4f * u); val c2 = CornerRadius(4.2f * u)
+            val o3 = Offset(14.8f * u, 11.4f * u); val s3 = Size(6.6f * u, 4.2f * u); val c3 = CornerRadius(2.1f * u)
+            val dot = Offset(16.8f * u, 13.5f * u)
+            onDrawBehind {
+              drawRoundRect(soft, o1, s1, c1)
+              drawRoundRect(g, o2, s2, c2)
+              drawRoundRect(white, o3, s3, c3)
+              drawCircle(h.start, 1.0f * u, dot)
+            }
+          }
+          AgentGlyph.ColorPalette -> {
+            val c1 = Color(0xFF0080FF)
+            val c2 = Color(0xFFFF5C8A).copy(alpha = 0.90f)
+            val c3 = Color(0xFF00C424).copy(alpha = 0.88f)
+            val r = 4.6f * u
+            val p1 = Offset(8.6f * u, 8.8f * u)
+            val p2 = Offset(15.4f * u, 9.0f * u)
+            val p3 = Offset(12.0f * u, 15.2f * u)
+            onDrawBehind {
+              drawCircle(c1, r, p1)
+              drawCircle(c2, r, p2)
+              drawCircle(c3, r, p3)
+            }
+          }
+          AgentGlyph.AdvancedCards -> {
+            val h = orangeHue(dark)
+            val g = grad(h)
+            val soft = h.soft.copy(alpha = 0.48f)
+            val w1 = Color.White.copy(alpha = 0.92f)
+            val w2 = Color.White.copy(alpha = 0.65f)
+            val pivot = Offset(12f * u, 12f * u)
+            val o1 = Offset(5.4f * u, 3.2f * u); val s1 = Size(14.2f * u, 14.4f * u); val c1 = CornerRadius(3.2f * u)
+            val o2 = Offset(3.4f * u, 6.6f * u); val s2 = Size(16.2f * u, 13.8f * u); val c2 = CornerRadius(3.8f * u)
+            val l1s = Offset(6.8f * u, 11.6f * u); val l1e = Offset(16.2f * u, 11.6f * u)
+            val l2s = Offset(6.8f * u, 15.4f * u); val l2e = Offset(12.6f * u, 15.4f * u)
+            onDrawBehind {
+              rotate(-9f, pivot) { drawRoundRect(soft, o1, s1, c1) }
+              drawRoundRect(g, o2, s2, c2)
+              drawLine(w1, l1s, l1e, 1.9f * u, cap = StrokeCap.Round)
+              drawLine(w2, l2s, l2e, 1.9f * u, cap = StrokeCap.Round)
+            }
+          }
+          AgentGlyph.TokenBars -> {
+            val h = greenHue(dark)
+            val g = grad(h)
+            val s1c = h.soft.copy(alpha = 0.45f)
+            val s2c = h.soft.copy(alpha = 0.72f)
+            val cr = CornerRadius(2.0f * u)
+            val o1 = Offset(4.0f * u, 12.6f * u); val sz1 = Size(4.0f * u, 7.6f * u)
+            val o2 = Offset(10.0f * u, 8.4f * u); val sz2 = Size(4.0f * u, 11.8f * u)
+            val o3 = Offset(16.0f * u, 4.2f * u); val sz3 = Size(4.0f * u, 16.0f * u)
+            onDrawBehind {
+              drawRoundRect(s1c, o1, sz1, cr)
+              drawRoundRect(s2c, o2, sz2, cr)
+              drawRoundRect(g, o3, sz3, cr)
+            }
+          }
+          AgentGlyph.DisplaySun -> {
+            val h = goldHue(dark)
+            val g = grad(h)
+            val rayColor = h.soft.copy(alpha = 0.85f)
+            val center = Offset(12f * u, 12f * u)
+            val rays = Array(8) { i ->
+              val a = i * 45.0 * PI / 180.0
+              Offset(12f * u + (cos(a) * 7.2 * u).toFloat(), 12f * u + (sin(a) * 7.2 * u).toFloat()) to
+                Offset(12f * u + (cos(a) * 9.8 * u).toFloat(), 12f * u + (sin(a) * 9.8 * u).toFloat())
+            }
+            onDrawBehind {
+              drawCircle(g, 4.8f * u, center)
+              for (r in rays) {
+                drawLine(rayColor, r.first, r.second, 2.0f * u, cap = StrokeCap.Round)
+              }
+            }
+          }
+          AgentGlyph.SyncOrbit -> {
+            val h = blueHue(dark)
+            val g = grad(h)
+            val soft = h.soft.copy(alpha = 0.65f)
+            val stroke = Stroke(2.2f * u, cap = StrokeCap.Round)
+            val tl = Offset(4f * u, 4f * u)
+            val sz = Size(16f * u, 16f * u)
+            val center = Offset(12f * u, 12f * u)
+            onDrawBehind {
+              drawArc(g, -150f, 140f, false, tl, sz, style = stroke)
+              drawArc(soft, 30f, 140f, false, tl, sz, style = stroke)
+              drawCircle(g, 2.4f * u, center)
+            }
+          }
+          AgentGlyph.VolumeWave -> {
+            val h = greenHue(dark)
+            val g = grad(h)
+            val sp = Path().apply {
+              moveTo(3.4f * u, 9.6f * u); lineTo(7.4f * u, 9.6f * u); lineTo(12.2f * u, 5.2f * u)
+              lineTo(13.2f * u, 5.6f * u); lineTo(13.2f * u, 18.4f * u); lineTo(12.2f * u, 18.8f * u)
+              lineTo(7.4f * u, 14.4f * u); lineTo(3.4f * u, 14.4f * u); close()
+            }
+            val w1 = h.soft.copy(alpha = 0.72f)
+            val w2 = h.soft.copy(alpha = 0.45f)
+            val stroke = Stroke(2.0f * u, cap = StrokeCap.Round)
+            val tl1 = Offset(11.2f * u, 7.8f * u); val sz1 = Size(6.4f * u, 8.4f * u)
+            val tl2 = Offset(12.4f * u, 5.0f * u); val sz2 = Size(9.4f * u, 14.0f * u)
+            onDrawBehind {
+              drawPath(sp, g)
+              drawArc(w1, -48f, 96f, false, tl1, sz1, style = stroke)
+              drawArc(w2, -52f, 104f, false, tl2, sz2, style = stroke)
+            }
+          }
+          AgentGlyph.ChatBubble -> {
+            val h = greenHue(dark)
+            val g = grad(h)
+            val soft = h.soft.copy(alpha = 0.50f)
+            val white = Color.White.copy(alpha = 0.92f)
+            val o1 = Offset(7.4f * u, 3.6f * u); val s1 = Size(13.8f * u, 11.0f * u); val c1 = CornerRadius(5.2f * u)
+            val o2 = Offset(2.8f * u, 7.6f * u); val s2 = Size(15.6f * u, 11.6f * u); val c2 = CornerRadius(5.4f * u)
+            val d1 = Offset(7.8f * u, 13.4f * u)
+            val d2 = Offset(11.4f * u, 13.4f * u)
+            val d3 = Offset(15.0f * u, 13.4f * u)
+            onDrawBehind {
+              drawRoundRect(soft, o1, s1, c1)
+              drawRoundRect(g, o2, s2, c2)
+              drawCircle(white, 1.2f * u, d1)
+              drawCircle(white, 1.2f * u, d2)
+              drawCircle(white, 1.2f * u, d3)
+            }
+          }
         }
       }
-      AgentGlyph.MemorySpark -> {
-        val h = violetHue(dark)
-        val star = Path().apply {
-          moveTo(10.8f * u, 3.4f * u)
-          quadraticTo(11.4f * u, 10.6f * u, 18.6f * u, 11.2f * u)
-          quadraticTo(11.4f * u, 11.8f * u, 10.8f * u, 19.0f * u)
-          quadraticTo(10.2f * u, 11.8f * u, 3.0f * u, 11.2f * u)
-          quadraticTo(10.2f * u, 10.6f * u, 10.8f * u, 3.4f * u)
-          close()
-        }
-        drawPath(star, grad(h))
-        drawCircle(h.soft.copy(alpha = 0.72f), 2.3f * u, Offset(18.6f * u, 5.8f * u))
-      }
-      AgentGlyph.AccountWallet -> {
-        val h = blueHue(dark)
-        drawRoundRect(h.soft.copy(alpha = 0.45f), Offset(4.4f * u, 3.8f * u), Size(15.2f * u, 8.8f * u), CornerRadius(3.0f * u))
-        drawRoundRect(grad(h), Offset(2.6f * u, 6.8f * u), Size(18.8f * u, 13.4f * u), CornerRadius(4.2f * u))
-        drawRoundRect(Color.White.copy(alpha = 0.90f), Offset(14.8f * u, 11.4f * u), Size(6.6f * u, 4.2f * u), CornerRadius(2.1f * u))
-        drawCircle(h.start, 1.0f * u, Offset(16.8f * u, 13.5f * u))
-      }
-      AgentGlyph.ColorPalette -> {
-        drawCircle(Color(0xFF0080FF), 4.6f * u, Offset(8.6f * u, 8.8f * u))
-        drawCircle(Color(0xFFFF5C8A).copy(alpha = 0.90f), 4.6f * u, Offset(15.4f * u, 9.0f * u))
-        drawCircle(Color(0xFF00C424).copy(alpha = 0.88f), 4.6f * u, Offset(12.0f * u, 15.2f * u))
-      }
-      AgentGlyph.AdvancedCards -> {
-        val h = orangeHue(dark)
-        rotate(-9f, Offset(12f * u, 12f * u)) {
-          drawRoundRect(h.soft.copy(alpha = 0.48f), Offset(5.4f * u, 3.2f * u), Size(14.2f * u, 14.4f * u), CornerRadius(3.2f * u))
-        }
-        drawRoundRect(grad(h), Offset(3.4f * u, 6.6f * u), Size(16.2f * u, 13.8f * u), CornerRadius(3.8f * u))
-        drawLine(Color.White.copy(alpha = 0.92f), Offset(6.8f * u, 11.6f * u), Offset(16.2f * u, 11.6f * u), 1.9f * u, cap = StrokeCap.Round)
-        drawLine(Color.White.copy(alpha = 0.65f), Offset(6.8f * u, 15.4f * u), Offset(12.6f * u, 15.4f * u), 1.9f * u, cap = StrokeCap.Round)
-      }
-      AgentGlyph.TokenBars -> {
-        val h = greenHue(dark)
-        drawRoundRect(h.soft.copy(alpha = 0.45f), Offset(4.0f * u, 12.6f * u), Size(4.0f * u, 7.6f * u), CornerRadius(2.0f * u))
-        drawRoundRect(h.soft.copy(alpha = 0.72f), Offset(10.0f * u, 8.4f * u), Size(4.0f * u, 11.8f * u), CornerRadius(2.0f * u))
-        drawRoundRect(grad(h), Offset(16.0f * u, 4.2f * u), Size(4.0f * u, 16.0f * u), CornerRadius(2.0f * u))
-      }
-      AgentGlyph.DisplaySun -> {
-        val h = goldHue(dark)
-        drawCircle(grad(h), 4.8f * u, Offset(12f * u, 12f * u))
-        for (i in 0 until 8) {
-          val a = i * 45.0 * PI / 180.0
-          drawLine(
-            color = h.soft.copy(alpha = 0.85f),
-            start = Offset(12f * u + (cos(a) * 7.2 * u).toFloat(), 12f * u + (sin(a) * 7.2 * u).toFloat()),
-            end = Offset(12f * u + (cos(a) * 9.8 * u).toFloat(), 12f * u + (sin(a) * 9.8 * u).toFloat()),
-            strokeWidth = 2.0f * u, cap = StrokeCap.Round
-          )
-        }
-      }
-      AgentGlyph.SyncOrbit -> {
-        val h = blueHue(dark)
-        drawArc(grad(h), -150f, 140f, false, Offset(4f * u, 4f * u), Size(16f * u, 16f * u), style = Stroke(2.2f * u, cap = StrokeCap.Round))
-        drawArc(h.soft.copy(alpha = 0.65f), 30f, 140f, false, Offset(4f * u, 4f * u), Size(16f * u, 16f * u), style = Stroke(2.2f * u, cap = StrokeCap.Round))
-        drawCircle(grad(h), 2.4f * u, Offset(12f * u, 12f * u))
-      }
-      AgentGlyph.VolumeWave -> {
-        val h = greenHue(dark)
-        val sp = Path().apply {
-          moveTo(3.4f * u, 9.6f * u); lineTo(7.4f * u, 9.6f * u); lineTo(12.2f * u, 5.2f * u)
-          lineTo(13.2f * u, 5.6f * u); lineTo(13.2f * u, 18.4f * u); lineTo(12.2f * u, 18.8f * u)
-          lineTo(7.4f * u, 14.4f * u); lineTo(3.4f * u, 14.4f * u); close()
-        }
-        drawPath(sp, grad(h))
-        drawArc(h.soft.copy(alpha = 0.72f), -48f, 96f, false, Offset(11.2f * u, 7.8f * u), Size(6.4f * u, 8.4f * u), style = Stroke(2.0f * u, cap = StrokeCap.Round))
-        drawArc(h.soft.copy(alpha = 0.45f), -52f, 104f, false, Offset(12.4f * u, 5.0f * u), Size(9.4f * u, 14.0f * u), style = Stroke(2.0f * u, cap = StrokeCap.Round))
-      }
-      AgentGlyph.ChatBubble -> {
-        val h = greenHue(dark)
-        drawRoundRect(h.soft.copy(alpha = 0.50f), Offset(7.4f * u, 3.6f * u), Size(13.8f * u, 11.0f * u), CornerRadius(5.2f * u))
-        drawRoundRect(grad(h), Offset(2.8f * u, 7.6f * u), Size(15.6f * u, 11.6f * u), CornerRadius(5.4f * u))
-        drawCircle(Color.White.copy(alpha = 0.92f), 1.2f * u, Offset(7.8f * u, 13.4f * u))
-        drawCircle(Color.White.copy(alpha = 0.92f), 1.2f * u, Offset(11.4f * u, 13.4f * u))
-        drawCircle(Color.White.copy(alpha = 0.92f), 1.2f * u, Offset(15.0f * u, 13.4f * u))
-      }
-    }
-  }
+  )
 }

@@ -34,7 +34,10 @@ fun ProvideCouiMenuBackdrop(
     content: @Composable (Modifier) -> Unit,
 ) {
     val backdrop = rememberCouiBackdrop(parent = LocalCouiMenuBackdrop.current, diagnosticName = "menu-window")
-    SideEffect { backdrop.setIsolateWhenIdle(isolateContent) }
+    SideEffect {
+        backdrop.setIsolateWhenIdle(isolateContent)
+        backdrop.setSkipRecordWhenIdle(!isolateContent)
+    }
     ProvideCouiMenuBackdrop(backdrop) {
         content(Modifier.couiBackdrop(backdrop))
     }

@@ -290,8 +290,7 @@ class CouiOverscrollEffect internal constructor(private val scope: CoroutineScop
 fun rememberCouiOverscrollEffect(hapticFeedbackEnabled: Boolean = true): CouiOverscrollEffect {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
-    val refresh = checkNotNull(view.display).refreshRate
-    require(refresh.isFinite() && refresh > 0f)
+    val refresh = view.display?.refreshRate?.takeIf { it.isFinite() && it > 0f } ?: 60f
     val effect = remember(scope, refresh, view, hapticFeedbackEnabled) {
         val height = view.resources.displayMetrics.heightPixels.coerceAtLeast(1)
         CouiOverscrollEffect(scope, height, 1f / refresh, view, hapticFeedbackEnabled)

@@ -62,6 +62,7 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -262,11 +263,17 @@ fun NavigationBar(
     val currentSelection by rememberUpdatedState(selectedIndex)
     val onSelect by rememberUpdatedState(onSelection)
     val maximumMenuWidth = 24.dp + 70.dp * items.size + 8.dp * (items.size - 1)
+    val compactLandscape = LocalConfiguration.current.screenHeightDp < 480
     val bottomMargin = if (WindowInsets.tappableElement.getBottom(density) > 0) 0.dp else 8.dp
     Box(
         modifier = modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottomMargin),
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (compactLandscape) 6.dp else 16.dp,
+                bottom = if (compactLandscape) 8.dp else 16.dp + bottomMargin,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         val reservedSide = (if (leftAction != null) 68.dp else 0.dp) + (if (rightAction != null) 68.dp else 0.dp)

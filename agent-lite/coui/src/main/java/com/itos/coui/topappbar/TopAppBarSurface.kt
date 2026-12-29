@@ -39,6 +39,7 @@ import com.itos.coui.backdrop.LocalCouiBackdrop
 import com.itos.coui.effect.CouiCoverageBlurEffect
 import com.itos.coui.effect.CouiGradientTint
 import com.itos.coui.effect.CouiLightTintCurve
+import com.itos.coui.effect.LocalCouiLiveBlurEnabled
 import com.itos.coui.effect.drawComposeGradientBackdrop
 import com.itos.coui.effect.drawCouiGradientBackdrop
 import com.itos.coui.theme.CouiTheme
@@ -104,6 +105,7 @@ fun TopAppBarSurface(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current.density
+    val liveBlur = LocalCouiLiveBlurEnabled.current
     val destination = rememberCouiBackdrop(parent = backdrop)
     // 按钮采样复用顶栏背景的绘制指令。
     SideEffect { destination.setIsolateWhenIdle(false) }
@@ -111,7 +113,20 @@ fun TopAppBarSurface(
         CouiTopAppBarDefaults.defaultBackgroundColor(CouiTheme.colorSchemeFor(dark).background)
     }.takeOrElse { Color.Transparent }
     val opacity = backgroundAlpha.coerceIn(0f, 1f)
-    val backgroundModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val lightweightGradient = remember(resolvedGradientColor, liveBlur) {
+        if (liveBlur || resolvedGradientColor.alpha == 0f) return@remember null
+        val solid = resolvedGradientColor.copy(alpha = 0.96f)
+        val mid = resolvedGradientColor.copy(alpha = 0.82f)
+        val transparent = resolvedGradientColor.copy(alpha = 0f)
+        Brush.verticalGradient(0f to solid, 0.72f to mid, 1f to transparent)
+    }
+    val backgroundModifier = if (!liveBlur) {
+        if (lightweightGradient != null) {
+            Modifier.drawBehind { drawRect(lightweightGradient, alpha = opacity * resolvedGradientColor.alpha) }
+        } else {
+            Modifier
+        }
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val tint = CouiGradientTint(resolvedGradientColor, opacity, dark)
         if (useCouiBlur) {
             Modifier.drawCouiGradientBackdrop(
@@ -135,8 +150,8 @@ fun TopAppBarSurface(
             effects = { progressiveBlur(blurEffects, fadeHeight) },
         )
     }
-    val gradient = remember(resolvedGradientColor, dark) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU || resolvedGradientColor.alpha == 0f) return@remember null
+    val gradient = remember(resolvedGradientColor, dark, liveBlur) {
+        if (!liveBlur || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU || resolvedGradientColor.alpha == 0f) return@remember null
         val color = resolvedGradientColor.copy(alpha = 1f)
         val transparent = color.copy(alpha = 0f)
         if (dark) {

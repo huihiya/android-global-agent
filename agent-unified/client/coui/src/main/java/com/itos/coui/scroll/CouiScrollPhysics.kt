@@ -93,7 +93,9 @@ internal class CouiScrollPhysics(private val animationLevel: Int,
     fun update(frameSeconds: Float, elapsedMillis: Float? = null): Boolean {
         if (!running) return false
         if (!springBack && abs(velocity) <= 20) { running = false; return false }
-        val step = frameSeconds.coerceAtLeast(0.008f).let { if (it > 0.025f) 0.008f else it }
+        // Support high-refresh displays (120/144/165/240Hz): allow real frame intervals down to 3.5ms
+        // instead of clamping to 8ms (125Hz), which previously distorted 165Hz (6.06ms) velocity steps.
+        val step = frameSeconds.coerceAtLeast(0.0035f).let { if (it > 0.033f) 0.008f else it }
         if (springBack) {
             if (atRest()) { running = false; return false }
             val displacement = abs(position - target)

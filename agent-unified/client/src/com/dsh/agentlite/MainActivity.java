@@ -156,7 +156,11 @@ public class MainActivity extends ComponentActivity implements AgentEngine.Liste
         }
 
         prefs = new Prefs(this);
-        AsrRouter.warmUp(this);   // 预热离线转写模型，首次说话就不用等加载
+        // 低内存或「低配流畅」档位跳过冷启动 180MB Whisper 离线模型预加载，改为首次点语音时按需加载
+        if (!com.dsh.agentlite.perf.DevicePerfProfile.isLowRamDevice(this)
+                && !"low".equals(prefs.perfMode())) {
+            AsrRouter.warmUp(this);   // 高内存设备预热离线转写模型，首次说话就不用等加载
+        }
         engine = AgentEngine.get(this);
         engine.setListener(this);
 
@@ -413,6 +417,7 @@ public class MainActivity extends ComponentActivity implements AgentEngine.Liste
         couiMain = new AgentMainUiState();
         couiMain.setThemeMode(CouiThemeEngine.themeMode(this));
         couiMain.setPaletteId(prefs.couiPaletteId());
+        couiMain.setPerfMode(prefs.perfMode());
         couiSettingsCtrl = new AgentSettingsController(
                 this,
                 prefs,
@@ -420,6 +425,7 @@ public class MainActivity extends ComponentActivity implements AgentEngine.Liste
                 () -> {
                     couiMain.setThemeMode(CouiThemeEngine.themeMode(this));
                     couiMain.setPaletteId(prefs.couiPaletteId());
+                    couiMain.setPerfMode(prefs.perfMode());
                     couiSig = ElderUi.appearanceSignature(this);
                     return kotlin.Unit.INSTANCE;
                 },
@@ -612,9 +618,18 @@ public class MainActivity extends ComponentActivity implements AgentEngine.Liste
 
     private void refreshManageCounts() {
         if (couiMain == null) return;
-        couiMain.setHistoryCount(TaskHistory.list(this).size());
-        couiMain.setAuthCount(new AuthStore(this).list().size());
-        couiMain.setMemoryCount(FlowMemory.list(this).size() + MemoryStore.list(this).size());
+        final android.content.Context appCtx = getApplicationContext();
+        AppExecutors.io(() -> {
+            final int histCount = TaskHistory.list(appCtx).size();
+            final int authCount = new AuthStore(appCtx).list().size();
+            final int memCount = FlowMemory.list(appCtx).size() + MemoryStore.list(appCtx).size();
+            AppExecutors.main(() -> {
+                if (couiMain == null || isFinishing() || isDestroyed()) return;
+                couiMain.setHistoryCount(histCount);
+                couiMain.setAuthCount(authCount);
+                couiMain.setMemoryCount(memCount);
+            });
+        });
     }
 
     /** 账号状态行：未登录或令牌失效时点按进登录页；其余情况点按进设置页看额度。 */
@@ -1191,6 +1206,7 @@ public class MainActivity extends ComponentActivity implements AgentEngine.Liste
         if (!watchUi && couiMain != null) {
             couiMain.setThemeMode(CouiThemeEngine.themeMode(this));
             couiMain.setPaletteId(prefs.couiPaletteId());
+            couiMain.setPerfMode(prefs.perfMode());
             couiSig = ElderUi.appearanceSignature(this);
             if (couiSettingsCtrl != null) {
                 couiSettingsCtrl.refreshDynamic(couiMain.getSelectedTab() == 2);
@@ -1205,8 +1221,9 @@ public class MainActivity extends ComponentActivity implements AgentEngine.Liste
             }
             if (bottomDock != null) bottomDock.setActiveTab(0);
         }
-        // 前台自检：回前台时纠正"设置里已开启但服务未连接"的静默掉线（李跳跳式保活的一环）
-        A11yGuard.check(this, "前台自检");
+        // 前台自检：放到后台 IO 线程，避免回前台首帧因 ContentProvider IPC 卡顿 165Hz 帧率
+        final android.content.Context appCtx = getApplicationContext();
+        AppExecutors.io(() -> A11yGuard.check(appCtx, "前台自检"));
         refreshA11y();
         refreshAccount();          // 账号状态行（未登录 / 令牌失效 / 剩余额度）
         // 从登录页返回后可能刚恢复登录：清掉失效标记的提示计时
@@ -1316,14 +1333,27 @@ public class MainActivity extends ComponentActivity implements AgentEngine.Liste
     }
 
     private void refreshA11y() {
-        boolean a11yOn = AgentA11yService.get() != null;
-        // root 若可用则静默加速 + 自动补开无障碍（Lite 无 root 模式 UI，默认 auto）
-        boolean root = RootShell.available(this);
-        if (root && !a11yOn) {
-            RootShell.ensureA11y(this);
-            a11yOn = AgentA11yService.get() != null;
-        }
-        renderA11y(a11yOn, root);
+        final boolean a11yOnNow = AgentA11yService.get() != null;
+        // 零 root 主链路立即渲染，绝不在 UI 线程执行 su 子进程探测（防止 500ms-1000ms 掉帧卡顿）
+        renderA11y(a11yOnNow, false);
+        final android.content.Context appCtx = getApplicationContext();
+        AppExecutors.io(() -> {
+            boolean root = RootShell.available(appCtx);
+            boolean a11yAfter = AgentA11yService.get() != null;
+            if (root && !a11yAfter) {
+                RootShell.ensureA11y(appCtx);
+                a11yAfter = AgentA11yService.get() != null;
+            }
+            if (root || a11yAfter != a11yOnNow) {
+                final boolean finalA11y = a11yAfter;
+                final boolean finalRoot = root;
+                AppExecutors.main(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        renderA11y(finalA11y, finalRoot);
+                    }
+                });
+            }
+        });
     }
 
     /**

@@ -3,6 +3,7 @@ package com.dsh.agentlite.ui
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -30,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,12 +43,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.dsh.agentlite.coui.CouiSpecs
+import com.dsh.agentlite.perf.LocalAgentPerfConfig
+import kotlin.math.roundToInt
 import com.itos.coui.button.Button as CouiButton
 import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.button.CouiButtonStyle
@@ -62,6 +69,7 @@ import com.itos.coui.scroll.couiVerticalScroll
 import com.itos.coui.search.SearchBar as CouiSearchBar
 import com.itos.coui.search.rememberCouiSearchBarState
 import com.itos.coui.shape.CouiCapsuleShape
+import com.itos.coui.shape.CouiShape
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as CouiText
 import com.itos.coui.textfield.TextField as CouiTextField
@@ -100,6 +108,7 @@ internal sealed interface MainDialogState {
 class AgentMainUiState {
   var themeMode by mutableStateOf(CouiSpecs.MODE_SYSTEM)
   var paletteId by mutableStateOf(CouiSpecs.CURATED_PALETTES[0].id)
+  var perfMode by mutableStateOf("auto")
   var selectedTab by mutableIntStateOf(0)
 
   var a11yReady by mutableStateOf(false)
@@ -212,7 +221,12 @@ internal fun AgentMainScreen(
     searchQuery = ""
   }
 
-  AgentCouiTheme(themeMode = state.themeMode, paletteId = state.paletteId) { dark, _, scheme ->
+  AgentCouiTheme(
+    themeMode = state.themeMode,
+    paletteId = state.paletteId,
+    perfMode = state.perfMode
+  ) { dark, _, scheme ->
+    val perf = LocalAgentPerfConfig.current
     AgentCouiPage(
       title = pageTitle,
       scrollState = scrollStates[activeTab],
@@ -224,19 +238,16 @@ internal fun AgentMainScreen(
       searchState = if (activeTab == 0) homeSearchState else null,
       searchBar = if (activeTab == 0) {
         {
-          CouiSearchBar(
-            state = homeSearchState,
+          HomeSearchBarSlot(
+            searchState = homeSearchState,
+            scrollBehavior = behaviors[0],
             query = searchQuery,
             onQueryChange = { searchQuery = it },
             onExpandedChange = { expanded ->
               searchExpanded = expanded
               if (!expanded) searchQuery = ""
             },
-            placeholder = "搜功能，或直接打字告诉我做什么",
-            cancelText = "取消",
-            clearDescription = "清空搜索内容",
             dark = dark,
-            shadowProgress = behaviors[0].state.collapsedFraction,
             onSearch = {
               val q = searchQuery.trim()
               if (q.isNotEmpty()) {
@@ -255,6 +266,7 @@ internal fun AgentMainScreen(
           visible = !imeOpen && !(activeTab == 0 && homeSearchState.active),
           pagerState = pagerState,
           dark = dark,
+          floatingGlassEnabled = perf.floatingGlassNavBar,
           recordingOrRunning = state.micState == AGENT_MIC_REC || state.taskRunning,
           onToggleDark = cb::onToggleDark,
           onSelectTab = { idx ->
@@ -277,7 +289,7 @@ internal fun AgentMainScreen(
           state = pagerState,
           modifier = Modifier.fillMaxSize(),
           userScrollEnabled = !(activeTab == 0 && homeSearchState.active),
-          beyondViewportPageCount = 1
+          beyondViewportPageCount = perf.pagerOffscreenPages
         ) { page ->
           val pageAlpha = if (page == 0) homeSearchState.contentAlpha else 1f
           val scrollEnabled = !(page == 0 && homeSearchState.active)
@@ -383,6 +395,7 @@ private fun HomeSearchOverlay(
     }
   }
 
+  val isLandscape = rememberIsLandscapeLayout()
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -403,8 +416,8 @@ private fun HomeSearchOverlay(
         )
       }
     }
-    CouiGroup(title = if (q.isEmpty()) "常用指令与功能" else "匹配结果") {
-      if (matched.isEmpty()) {
+    if (matched.isEmpty()) {
+      CouiGroup(title = "匹配结果") {
         CouiItem(
           title = {
             CouiText(
@@ -414,7 +427,44 @@ private fun HomeSearchOverlay(
             )
           }
         )
-      } else {
+      }
+    } else if (isLandscape && matched.size >= 4) {
+      val split = (matched.size + 1) / 2
+      val leftEntries = matched.subList(0, split)
+      val rightEntries = matched.subList(split, matched.size)
+      AgentSymmetricRow(
+        isLandscape = true,
+        left = {
+          CouiGroup(Modifier.fillMaxHeight(), title = if (q.isEmpty()) "常用指令" else "匹配结果") {
+            leftEntries.forEachIndexed { idx, entry ->
+              CouiItem(
+                icon = { AgentGlyphIcon(entry.glyph, dark) },
+                title = { CouiText(text = entry.title, kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+                summary = { CouiText(text = entry.summary, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+                trailing = { CouiChevron() },
+                onClick = entry.onClick
+              )
+              if (idx < leftEntries.lastIndex) CouiDivider(startIndent = 56.dp)
+            }
+          }
+        },
+        right = {
+          CouiGroup(Modifier.fillMaxHeight(), title = if (q.isEmpty()) "功能与设置" else "更多结果") {
+            rightEntries.forEachIndexed { idx, entry ->
+              CouiItem(
+                icon = { AgentGlyphIcon(entry.glyph, dark) },
+                title = { CouiText(text = entry.title, kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+                summary = { CouiText(text = entry.summary, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+                trailing = { CouiChevron() },
+                onClick = entry.onClick
+              )
+              if (idx < rightEntries.lastIndex) CouiDivider(startIndent = 56.dp)
+            }
+          }
+        }
+      )
+    } else {
+      CouiGroup(title = if (q.isEmpty()) "常用指令与功能" else "匹配结果") {
         matched.forEachIndexed { idx, entry ->
           CouiItem(
             icon = { AgentGlyphIcon(entry.glyph, dark) },
@@ -430,12 +480,44 @@ private fun HomeSearchOverlay(
   }
 }
 
+/**
+ * Isolates scroll-driven [shadowProgress] reads in its own tiny recomposition scope
+ * with 5% quantization so 165Hz scroll pixels never recompose [AgentMainScreen] or [HorizontalPager].
+ */
+@Composable
+private fun HomeSearchBarSlot(
+  searchState: com.itos.coui.search.CouiSearchBarState,
+  scrollBehavior: com.itos.coui.topappbar.CouiTopAppBarScrollBehavior,
+  query: String,
+  onQueryChange: (String) -> Unit,
+  onExpandedChange: (Boolean) -> Unit,
+  dark: Boolean,
+  onSearch: () -> Unit
+) {
+  val quantizedShadow by remember(scrollBehavior) {
+    derivedStateOf { (scrollBehavior.state.collapsedFraction * 20f).roundToInt() / 20f }
+  }
+  CouiSearchBar(
+    state = searchState,
+    query = query,
+    onQueryChange = onQueryChange,
+    onExpandedChange = onExpandedChange,
+    placeholder = "搜功能，或直接打字告诉我做什么",
+    cancelText = "取消",
+    clearDescription = "清空搜索内容",
+    dark = dark,
+    shadowProgress = quantizedShadow,
+    onSearch = onSearch
+  )
+}
+
 @Composable
 private fun AgentFloatingBottomNav(
   selectedTab: Int,
   visible: Boolean,
   pagerState: PagerState,
   dark: Boolean,
+  floatingGlassEnabled: Boolean,
   recordingOrRunning: Boolean,
   onToggleDark: () -> Unit,
   onSelectTab: (Int) -> Unit,
@@ -455,11 +537,11 @@ private fun AgentFloatingBottomNav(
   }
   val rightIcon = if (recordingOrRunning) AgentCouiVectors.Stop else AgentCouiVectors.Mic
   val rightDesc = if (recordingOrRunning) "停止" else "语音输入"
-  val renderer = remember {
-    if (Build.VERSION.SDK_INT >= 34) runCatching { CouiFloatingRenderer() }.getOrNull() else null
+  val renderer = remember(floatingGlassEnabled) {
+    if (Build.VERSION.SDK_INT >= 34 && floatingGlassEnabled) runCatching { CouiFloatingRenderer() }.getOrNull() else null
   }
 
-  if (Build.VERSION.SDK_INT >= 34 && renderer != null) {
+  if (Build.VERSION.SDK_INT >= 34 && floatingGlassEnabled && renderer != null) {
     // Matches COUI-Demo's exact NavigationBar configuration:
     // showSelectionIndicator = false (clean pure liquid-glass capsule without static gray blob),
     // drag-to-slide across items + HorizontalPager sync + left moon orb + right colored caustic FAB.
@@ -487,67 +569,97 @@ private fun AgentFloatingBottomNav(
     )
   } else if (visible) {
     val scheme = CouiTheme.colorScheme
-    Row(
+    val isLandscape = rememberIsLandscapeLayout()
+    val pillBg = if (dark) Color(0xF0222225) else Color(0xF5FFFFFF)
+    val pillBorder = if (dark) Color(0x28FFFFFF) else Color(0x18000000)
+    val shadowColor = if (dark) Color(0x66000000) else Color(0x26000000)
+    val leftSrc = remember { MutableInteractionSource() }
+    val rightSrc = remember { MutableInteractionSource() }
+    Box(
       modifier = Modifier
         .fillMaxWidth()
-        .windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom))
-        .padding(horizontal = 16.dp, vertical = 10.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically
+        .windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+        .padding(
+          start = 16.dp,
+          end = 16.dp,
+          top = if (isLandscape) 6.dp else 8.dp,
+          bottom = if (isLandscape) 8.dp else 16.dp
+        ),
+      contentAlignment = Alignment.Center
     ) {
-      CouiOrbActionButton(
-        icon = AgentCouiVectors.HalfMoon,
-        contentDescription = "切换深浅色",
-        dark = dark,
-        onClick = onToggleDark
-      )
       Row(
-        modifier = Modifier
-          .weight(1f)
-          .height(54.dp)
-          .clip(CouiCapsuleShape)
-          .background(scheme.card)
-          .padding(horizontal = 8.dp),
+        modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
       ) {
-        items.forEachIndexed { idx, item ->
-          val sel = idx == selectedTab
-          val src = remember(idx) { MutableInteractionSource() }
-          Column(
-            modifier = Modifier
-              .weight(1f)
-              .clickable(src, null, role = Role.Tab) { onSelectTab(idx) }
-              .padding(vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-          ) {
-            CouiIcon(
-              imageVector = if (sel) item.selectedIcon else item.icon,
-              contentDescription = item.title,
-              modifier = Modifier.size(22.dp),
-              tint = if (sel) scheme.onSurface else scheme.onSurfaceVariant
-            )
-            CouiText(
-              text = item.title,
-              kind = CouiTextKind.GroupFooter,
-              color = if (sel) scheme.onSurface else scheme.onSurfaceVariant
-            )
+        Box(
+          modifier = Modifier
+            .size(56.dp)
+            .shadow(8.dp, CouiCapsuleShape, ambientColor = shadowColor, spotColor = shadowColor)
+            .clip(CouiCapsuleShape)
+            .background(pillBg)
+            .border(0.75.dp, pillBorder, CouiCapsuleShape)
+            .clickable(leftSrc, null, role = Role.Button, onClick = onToggleDark),
+          contentAlignment = Alignment.Center
+        ) {
+          CouiIcon(
+            imageVector = AgentCouiVectors.HalfMoon,
+            contentDescription = "切换深浅色",
+            modifier = Modifier.size(22.dp),
+            tint = scheme.onSurface
+          )
+        }
+        Row(
+          modifier = Modifier
+            .weight(1f)
+            .height(56.dp)
+            .shadow(8.dp, CouiCapsuleShape, ambientColor = shadowColor, spotColor = shadowColor)
+            .clip(CouiCapsuleShape)
+            .background(pillBg)
+            .border(0.75.dp, pillBorder, CouiCapsuleShape)
+            .padding(horizontal = 10.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          items.forEachIndexed { idx, item ->
+            val sel = idx == selectedTab
+            val src = remember(idx) { MutableInteractionSource() }
+            Column(
+              modifier = Modifier
+                .weight(1f)
+                .clickable(src, null, role = Role.Tab) { onSelectTab(idx) }
+                .padding(vertical = 6.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+              CouiIcon(
+                imageVector = if (sel) item.selectedIcon else item.icon,
+                contentDescription = item.title,
+                modifier = Modifier.size(24.dp),
+                tint = if (sel) scheme.onSurface else scheme.onSurfaceVariant
+              )
+              CouiText(
+                text = item.title,
+                kind = CouiTextKind.GroupFooter,
+                color = if (sel) scheme.onSurface else scheme.onSurfaceVariant
+              )
+            }
           }
         }
-      }
-      Box(
-        modifier = Modifier
-          .size(54.dp)
-          .clip(CouiCapsuleShape)
-          .background(rightColor)
-          .clickable(onClick = onVoiceOrStop),
-        contentAlignment = Alignment.Center
-      ) {
-        CouiIcon(
-          imageVector = rightIcon,
-          contentDescription = rightDesc,
-          modifier = Modifier.size(22.dp),
-          tint = Color.White
-        )
+        Box(
+          modifier = Modifier
+            .size(56.dp)
+            .shadow(8.dp, CouiCapsuleShape, ambientColor = shadowColor, spotColor = shadowColor)
+            .clip(CouiCapsuleShape)
+            .background(rightColor)
+            .clickable(rightSrc, null, role = Role.Button, onClick = onVoiceOrStop),
+          contentAlignment = Alignment.Center
+        ) {
+          CouiIcon(
+            imageVector = rightIcon,
+            contentDescription = rightDesc,
+            modifier = Modifier.size(24.dp),
+            tint = Color.White
+          )
+        }
       }
     }
   }
@@ -567,8 +679,9 @@ private fun HomeTabContent(
   onScrollToTop: () -> Unit
 ) {
   val scheme = CouiTheme.colorScheme
+  val isLandscape = rememberIsLandscapeLayout()
 
-  // 0a. If a task is actively running, keep a vivid one-tap Stop card right at the top
+  // 0a. Full-width priority Stop banner when actively running
   if (state.taskRunning) {
     CouiGroup {
       CouiItem(
@@ -603,7 +716,7 @@ private fun HomeTabContent(
     }
   }
 
-  // 0b. If accessibility is off, place the one-step fix card at the very top so elders never get stuck
+  // 0b. Full-width priority accessibility fix banner when a11y is off
   if (!state.a11yReady) {
     CouiGroup {
       CouiItem(
@@ -625,222 +738,332 @@ private fun HomeTabContent(
     }
   }
 
-  // 1. Primary task input card (clear speech + text + instant visible feedback)
-  CouiGroup {
-    if (state.micState == AGENT_MIC_REC || state.micState == AGENT_MIC_BUSY) {
-      val rec = state.micState == AGENT_MIC_REC
-      Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-        AgentStatusPill(
-          text = if (rec) "我在听您说话…说完请点下方红色「说完了」" else "正在听懂您刚才说的话，请稍等…",
-          bg = if (rec) agentErrBg(dark) else agentOkBg(dark),
-          fg = if (rec) agentErrText(dark) else agentOkText(dark)
-        )
-      }
-    }
-    CouiTextField(
-      value = state.taskText,
-      onValueChange = { state.taskText = it },
-      placeholder = "点这里打字，或点下方「我要说话」告诉我要做什么",
-      minLines = 2,
-      maxLines = 4,
-      dark = dark
-    )
-    if (state.taskText.isNotEmpty()) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.End
+  // Row 1 (Symmetric equal height in landscape):
+  // Left = Primary task input ("告诉我要做什么") | Right = Quick commands ("试试点一句", 2x2 grid in landscape)
+  AgentSymmetricRow(
+    isLandscape = isLandscape,
+    left = {
+      CouiGroup(
+        modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+        title = if (isLandscape) "告诉我要做什么" else null
       ) {
-        CouiText(
-          text = "清空文字",
-          kind = CouiTextKind.ItemSummary,
-          color = scheme.accentOnSurface,
-          modifier = Modifier
-            .clickable { state.taskText = "" }
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-        )
-      }
-    }
-    if (state.lastMsg.isNotEmpty()) {
-      Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
-        AgentStatusPill(
-          text = state.lastMsg,
-          bg = if (dark) Color(0xFF1A2A3D) else Color(0xFFEBF3FF),
-          fg = scheme.onSurface
-        )
-      }
-    }
-    CouiDivider()
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      val micLabel = when (state.micState) {
-        AGENT_MIC_REC -> "说完了"
-        AGENT_MIC_BUSY -> "听懂中…"
-        else -> "我要说话"
-      }
-      val isRec = state.micState == AGENT_MIC_REC
-      CouiButton(
-        modifier = Modifier.weight(1f),
-        style = if (isRec) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
-        colors = if (isRec) agentDangerButtonColors(dark) else CouiButtonDefaults.secondaryColors(dark),
-        enabled = state.micState != AGENT_MIC_BUSY,
-        dark = dark,
-        onClick = cb::onToggleMic
-      ) {
-        CouiText(text = micLabel, kind = CouiTextKind.Button)
-      }
-      CouiButton(
-        modifier = Modifier.weight(1f),
-        style = CouiButtonStyle.Primary,
-        colors = if (state.taskRunning) agentDangerButtonColors(dark)
-        else CouiButtonDefaults.primaryColors(dark),
-        dark = dark,
-        onClick = cb::onRunOrStop
-      ) {
-        CouiText(text = if (state.taskRunning) "立即停止" else "开始帮忙", kind = CouiTextKind.Button)
-      }
-    }
-  }
-
-  // 2. Quick commands — tapping fills input AND scrolls smoothly to top so elders immediately see "开始帮忙"
-  CouiGroup(title = "试试点一句") {
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.VolumeWave, dark) },
-      title = { CouiText(text = "调大声音", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "点一下填好「把声音调大一点」", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = { CouiChevron() },
-      onClick = {
-        cb.onExampleSelected("把声音调大一点")
-        onScrollToTop()
-      }
-    )
-    CouiDivider(startIndent = 56.dp)
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.DisplaySun, dark) },
-      title = { CouiText(text = "调亮屏幕", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "点一下填好「把屏幕调亮一点」", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = { CouiChevron() },
-      onClick = {
-        cb.onExampleSelected("把屏幕调亮一点")
-        onScrollToTop()
-      }
-    )
-    CouiDivider(startIndent = 56.dp)
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.ChatBubble, dark) },
-      title = { CouiText(text = "打开微信", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "帮我直接打开微信", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = { CouiChevron() },
-      onClick = {
-        cb.onExampleSelected("打开微信")
-        onScrollToTop()
-      }
-    )
-    CouiDivider(startIndent = 56.dp)
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.MemorySpark, dark) },
-      title = { CouiText(text = "帮我记一下", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "记住住址、习惯等常用信息，下次不用重复说", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = { CouiChevron() },
-      onClick = {
-        cb.onExampleSelected("记一下：")
-        onScrollToTop()
-      }
-    )
-  }
-
-  // 3. Plain-Chinese live status & account (zero technical jargon on Home)
-  CouiGroup(title = "助手状态") {
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.KeepAliveShield, dark) },
-      title = {
-        CouiText(
-          text = if (state.taskRunning) "正在帮您操作" else "操作准备状态",
-          kind = CouiTextKind.ItemTitle,
-          color = scheme.onSurface
-        )
-      },
-      summary = {
-        CouiText(
-          text = when {
-            state.taskRunning -> "正在执行第 ${state.taskStep} 步，随时可点红色按钮停止"
-            state.a11yReady -> "已准备好，可以直接帮您操作手机"
-            else -> "还没打开无障碍开关，点这里去开启"
-          },
-          kind = CouiTextKind.ItemSummary,
-          color = scheme.onSurfaceVariant
-        )
-      },
-      trailing = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          CouiText(
-            text = when {
-              state.taskRunning -> "运行中"
-              state.a11yReady -> "已就绪"
-              else -> "未开启"
-            },
-            kind = CouiTextKind.ItemValue,
-            color = when {
-              state.taskRunning -> scheme.accentOnSurface
-              state.a11yReady -> agentOkText(dark)
-              else -> agentErrText(dark)
-            }
-          )
-          if (!state.a11yReady) {
-            Spacer(Modifier.width(4.dp))
-            CouiChevron()
+        if (state.micState == AGENT_MIC_REC || state.micState == AGENT_MIC_BUSY) {
+          val rec = state.micState == AGENT_MIC_REC
+          Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+            AgentStatusPill(
+              text = if (rec) "我在听您说话…说完请点下方红色「说完了」" else "正在听懂您刚才说的话，请稍等…",
+              bg = if (rec) agentErrBg(dark) else agentOkBg(dark),
+              fg = if (rec) agentErrText(dark) else agentOkText(dark)
+            )
           }
         }
-      },
-      onClick = if (state.a11yReady) null else cb::onOpenA11y
-    )
-    CouiDivider(startIndent = 56.dp)
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.AccountWallet, dark) },
-      title = { CouiText(text = "我的账号", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = state.accountSummary, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          CouiText(
-            text = when {
-              !state.loggedIn -> "未登录"
-              state.accountInvalid -> "已过期"
-              else -> "已登录"
-            },
-            kind = CouiTextKind.ItemValue,
-            color = when {
-              state.accountInvalid -> agentErrText(dark)
-              !state.loggedIn -> scheme.onSurfaceVariant
-              else -> agentOkText(dark)
+        CouiTextField(
+          value = state.taskText,
+          onValueChange = { state.taskText = it },
+          placeholder = "点这里打字，或点下方「我要说话」告诉我要做什么",
+          minLines = 2,
+          maxLines = if (isLandscape) 3 else 4,
+          dark = dark
+        )
+        if (state.taskText.isNotEmpty()) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.End
+          ) {
+            CouiText(
+              text = "清空文字",
+              kind = CouiTextKind.ItemSummary,
+              color = scheme.accentOnSurface,
+              modifier = Modifier
+                .clickable { state.taskText = "" }
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
+          }
+        }
+        if (state.lastMsg.isNotEmpty()) {
+          Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
+            AgentStatusPill(
+              text = state.lastMsg,
+              bg = if (dark) Color(0xFF1A2A3D) else Color(0xFFEBF3FF),
+              fg = scheme.onSurface
+            )
+          }
+        }
+        if (isLandscape) Spacer(Modifier.weight(1f))
+        CouiDivider()
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (isLandscape) 9.dp else 12.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          val micLabel = when (state.micState) {
+            AGENT_MIC_REC -> "说完了"
+            AGENT_MIC_BUSY -> "听懂中…"
+            else -> "我要说话"
+          }
+          val isRec = state.micState == AGENT_MIC_REC
+          CouiButton(
+            modifier = Modifier.weight(1f),
+            style = if (isRec) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
+            colors = if (isRec) agentDangerButtonColors(dark) else CouiButtonDefaults.secondaryColors(dark),
+            enabled = state.micState != AGENT_MIC_BUSY,
+            dark = dark,
+            onClick = cb::onToggleMic
+          ) {
+            CouiText(text = micLabel, kind = CouiTextKind.Button)
+          }
+          CouiButton(
+            modifier = Modifier.weight(1f),
+            style = CouiButtonStyle.Primary,
+            colors = if (state.taskRunning) agentDangerButtonColors(dark)
+            else CouiButtonDefaults.primaryColors(dark),
+            dark = dark,
+            onClick = cb::onRunOrStop
+          ) {
+            CouiText(text = if (state.taskRunning) "立即停止" else "开始帮忙", kind = CouiTextKind.Button)
+          }
+        }
+      }
+    },
+    right = {
+      CouiGroup(
+        modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+        title = "试试点一句"
+      ) {
+        if (isLandscape) {
+          val tileShape = remember { CouiShape(16.dp, 3f) }
+          val tileBg = if (dark) Color(0xFF262628) else Color(0xFFF5F6F7)
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              HomeQuickTile(
+                modifier = Modifier.weight(1f),
+                glyph = AgentGlyph.VolumeWave,
+                title = "调大声音",
+                subtitle = "把声音调大一点",
+                tileBg = tileBg,
+                shape = tileShape,
+                dark = dark,
+                onClick = { cb.onExampleSelected("把声音调大一点") }
+              )
+              HomeQuickTile(
+                modifier = Modifier.weight(1f),
+                glyph = AgentGlyph.DisplaySun,
+                title = "调亮屏幕",
+                subtitle = "把屏幕调亮一点",
+                tileBg = tileBg,
+                shape = tileShape,
+                dark = dark,
+                onClick = { cb.onExampleSelected("把屏幕调亮一点") }
+              )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              HomeQuickTile(
+                modifier = Modifier.weight(1f),
+                glyph = AgentGlyph.ChatBubble,
+                title = "打开微信",
+                subtitle = "直接打开微信",
+                tileBg = tileBg,
+                shape = tileShape,
+                dark = dark,
+                onClick = { cb.onExampleSelected("打开微信") }
+              )
+              HomeQuickTile(
+                modifier = Modifier.weight(1f),
+                glyph = AgentGlyph.MemorySpark,
+                title = "帮我记一下",
+                subtitle = "记住常用信息",
+                tileBg = tileBg,
+                shape = tileShape,
+                dark = dark,
+                onClick = { cb.onExampleSelected("记一下：") }
+              )
+            }
+          }
+        } else {
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.VolumeWave, dark) },
+            title = { CouiText(text = "调大声音", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = "点一下填好「把声音调大一点」", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+            trailing = { CouiChevron() },
+            onClick = {
+              cb.onExampleSelected("把声音调大一点")
+              onScrollToTop()
             }
           )
-          Spacer(Modifier.width(4.dp))
-          CouiChevron()
+          CouiDivider(startIndent = 56.dp)
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.DisplaySun, dark) },
+            title = { CouiText(text = "调亮屏幕", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = "点一下填好「把屏幕调亮一点」", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+            trailing = { CouiChevron() },
+            onClick = {
+              cb.onExampleSelected("把屏幕调亮一点")
+              onScrollToTop()
+            }
+          )
+          CouiDivider(startIndent = 56.dp)
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.ChatBubble, dark) },
+            title = { CouiText(text = "打开微信", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = "帮我直接打开微信", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+            trailing = { CouiChevron() },
+            onClick = {
+              cb.onExampleSelected("打开微信")
+              onScrollToTop()
+            }
+          )
+          CouiDivider(startIndent = 56.dp)
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.MemorySpark, dark) },
+            title = { CouiText(text = "帮我记一下", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = "记住住址、习惯等常用信息，下次不用重复说", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+            trailing = { CouiChevron() },
+            onClick = {
+              cb.onExampleSelected("记一下：")
+              onScrollToTop()
+            }
+          )
         }
-      },
-      onClick = cb::onOpenAccount
-    )
-  }
-
-  // 4. Reassuring safety promise
-  CouiGroup(title = "安全放心用") {
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.AuthLock, dark) },
-      title = { CouiText(text = "付钱与验证码会自动停下", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "遇到付款、密码或短信验证码一定交还给您亲自确认", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
-    )
-    CouiDivider(startIndent = 56.dp)
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.HistoryClock, dark) },
-      title = { CouiText(text = "每一步都能回查和清除", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "做过的事和记住的信息都在「功能」页里，随时可删", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = { CouiChevron() },
-      onClick = {
-        state.selectedTab = 1
-        cb.onTabChanged(1)
       }
-    )
+    }
+  )
+
+  // Row 2 (Symmetric equal height: 2 items vs 2 items)
+  AgentSymmetricRow(
+    isLandscape = isLandscape,
+    left = {
+      CouiGroup(
+        modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+        title = "助手状态"
+      ) {
+        CouiItem(
+          icon = { AgentGlyphIcon(AgentGlyph.KeepAliveShield, dark) },
+          title = {
+            CouiText(
+              text = if (state.taskRunning) "正在帮您操作" else "操作准备状态",
+              kind = CouiTextKind.ItemTitle,
+              color = scheme.onSurface
+            )
+          },
+          summary = {
+            CouiText(
+              text = when {
+                state.taskRunning -> "正在执行第 ${state.taskStep} 步，随时可点红色按钮停止"
+                state.a11yReady -> "已准备好，可以直接帮您操作手机"
+                else -> "还没打开无障碍开关，点这里去开启"
+              },
+              kind = CouiTextKind.ItemSummary,
+              color = scheme.onSurfaceVariant
+            )
+          },
+          trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              CouiText(
+                text = when {
+                  state.taskRunning -> "运行中"
+                  state.a11yReady -> "已就绪"
+                  else -> "未开启"
+                },
+                kind = CouiTextKind.ItemValue,
+                color = when {
+                  state.taskRunning -> scheme.accentOnSurface
+                  state.a11yReady -> agentOkText(dark)
+                  else -> agentErrText(dark)
+                }
+              )
+              if (!state.a11yReady) {
+                Spacer(Modifier.width(4.dp))
+                CouiChevron()
+              }
+            }
+          },
+          onClick = if (state.a11yReady) null else cb::onOpenA11y
+        )
+        CouiDivider(startIndent = 56.dp)
+        CouiItem(
+          icon = { AgentGlyphIcon(AgentGlyph.AccountWallet, dark) },
+          title = { CouiText(text = "我的账号", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = state.accountSummary, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+          trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              CouiText(
+                text = when {
+                  !state.loggedIn -> "未登录"
+                  state.accountInvalid -> "已过期"
+                  else -> "已登录"
+                },
+                kind = CouiTextKind.ItemValue,
+                color = when {
+                  state.accountInvalid -> agentErrText(dark)
+                  !state.loggedIn -> scheme.onSurfaceVariant
+                  else -> agentOkText(dark)
+                }
+              )
+              Spacer(Modifier.width(4.dp))
+              CouiChevron()
+            }
+          },
+          onClick = cb::onOpenAccount
+        )
+      }
+    },
+    right = {
+      CouiGroup(
+        modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+        title = "安全放心用"
+      ) {
+        CouiItem(
+          icon = { AgentGlyphIcon(AgentGlyph.AuthLock, dark) },
+          title = { CouiText(text = "付钱与验证码会自动停下", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = "遇到付款、密码或短信验证码一定交还给您亲自确认", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
+        )
+        CouiDivider(startIndent = 56.dp)
+        CouiItem(
+          icon = { AgentGlyphIcon(AgentGlyph.HistoryClock, dark) },
+          title = { CouiText(text = "每一步都能回查和清除", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = "做过的事和记住的信息都在「功能」页里，随时可删", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+          trailing = { CouiChevron() },
+          onClick = {
+            state.selectedTab = 1
+            cb.onTabChanged(1)
+          }
+        )
+      }
+    }
+  )
+}
+
+@Composable
+private fun HomeQuickTile(
+  modifier: Modifier,
+  glyph: AgentGlyph,
+  title: String,
+  subtitle: String,
+  tileBg: Color,
+  shape: CouiShape,
+  dark: Boolean,
+  onClick: () -> Unit
+) {
+  val scheme = CouiTheme.colorScheme
+  val src = remember(title) { MutableInteractionSource() }
+  Column(
+    modifier = modifier
+      .clip(shape)
+      .background(tileBg)
+      .clickable(src, null, role = Role.Button, onClick = onClick)
+      .padding(horizontal = 12.dp, vertical = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(2.dp)
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      AgentGlyphIcon(glyph, dark, size = 22.dp)
+      CouiText(text = title, kind = CouiTextKind.ItemTitle, color = scheme.onSurface)
+    }
+    CouiText(text = subtitle, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant)
   }
 }
 
@@ -851,7 +1074,141 @@ private fun ManageTabContent(
   dark: Boolean
 ) {
   val scheme = CouiTheme.colorScheme
+  val isLandscape = rememberIsLandscapeLayout()
 
+  if (isLandscape) {
+    // Landscape symmetric grid: Row 1 (2 vs 2) + Row 2 (2 vs 2) + Bottom full-width settings bar
+    AgentSymmetricRow(
+      isLandscape = true,
+      left = {
+        CouiGroup(Modifier.fillMaxHeight(), title = "任务与记忆") {
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.HistoryClock, dark) },
+            title = { CouiText(text = "做过的事", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = {
+              CouiText(
+                text = if (state.historyCount > 0) "已记录 ${state.historyCount} 次任务，点此查看或清空" else "查看以前帮您做过的事",
+                kind = CouiTextKind.ItemSummary,
+                color = scheme.onSurfaceVariant
+              )
+            },
+            trailing = { CouiChevron() },
+            onClick = cb::onOpenHistory
+          )
+          CouiDivider(startIndent = 56.dp)
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.MemorySpark, dark) },
+            title = { CouiText(text = "记住的事", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = {
+              CouiText(
+                text = if (state.memoryCount > 0) "已记住 ${state.memoryCount} 条信息，点此查看或删除" else "查看和删除记住的习惯与信息",
+                kind = CouiTextKind.ItemSummary,
+                color = scheme.onSurfaceVariant
+              )
+            },
+            trailing = { CouiChevron() },
+            onClick = cb::onOpenMemory
+          )
+        }
+      },
+      right = {
+        CouiGroup(Modifier.fillMaxHeight(), title = "授权与限制") {
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.AuthLock, dark) },
+            title = { CouiText(text = "授权管理", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = {
+              CouiText(
+                text = if (state.authCount > 0) "已允许 ${state.authCount} 个软件，点此随时收回" else "管理允许助手操作的软件",
+                kind = CouiTextKind.ItemSummary,
+                color = scheme.onSurfaceVariant
+              )
+            },
+            trailing = { CouiChevron() },
+            onClick = cb::onOpenAuth
+          )
+          CouiDivider(startIndent = 56.dp)
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.EcoShield, dark) },
+            title = { CouiText(text = "应用限制", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = "设置哪些软件不让自动点击", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+            trailing = { CouiChevron() },
+            onClick = cb::onOpenEco
+          )
+        }
+      }
+    )
+
+    AgentSymmetricRow(
+      isLandscape = true,
+      left = {
+        CouiGroup(Modifier.fillMaxHeight(), title = "账号与额度") {
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.AccountWallet, dark) },
+            title = { CouiText(text = state.accountTitle, kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = state.accountSummary, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+            trailing = { CouiChevron() },
+            onClick = cb::onOpenAccount
+          )
+          CouiDivider(startIndent = 56.dp)
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.TokenBars, dark) },
+            title = { CouiText(text = "额度充值", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = "前往官方充值或填写自己的密钥", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+            trailing = { CouiChevron() },
+            onClick = cb::onOpenPurchase
+          )
+        }
+      },
+      right = {
+        CouiGroup(Modifier.fillMaxHeight(), title = "检查与帮助") {
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.KeepAliveShield, dark) },
+            title = { CouiText(text = "无障碍服务", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = {
+              CouiText(
+                text = if (state.a11yReady) "运行正常，助手可以帮您点手机" else "尚未开启，点此去系统设置打开",
+                kind = CouiTextKind.ItemSummary,
+                color = scheme.onSurfaceVariant
+              )
+            },
+            trailing = {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                CouiText(
+                  text = if (state.a11yReady) "已开启" else "去开启",
+                  kind = CouiTextKind.ItemValue,
+                  color = if (state.a11yReady) agentOkText(dark) else agentErrText(dark)
+                )
+                Spacer(Modifier.width(4.dp))
+                CouiChevron()
+              }
+            },
+            onClick = cb::onOpenA11y
+          )
+          CouiDivider(startIndent = 56.dp)
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.AdvancedCards, dark) },
+            title = { CouiText(text = "使用与安全说明", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = "了解助手如何操作手机、怎么随时接管与停止", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+            trailing = { CouiChevron() },
+            onClick = { state.dialog = MainDialogState.IntroNotice }
+          )
+        }
+      }
+    )
+
+    CouiGroup(title = "更多") {
+      CouiItem(
+        icon = { AgentGlyphIcon(AgentGlyph.ColorPalette, dark) },
+        title = { CouiText(text = "完整设置", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+        summary = { CouiText(text = "查看外观主题、账号额度与防掉线完整选项", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+        trailing = { CouiChevron() },
+        onClick = cb::onOpenStandaloneSettings
+      )
+    }
+    return
+  }
+
+  // Portrait single-column layout (unchanged)
   CouiGroup(title = "记录与管理") {
     CouiItem(
       icon = { AgentGlyphIcon(AgentGlyph.HistoryClock, dark) },

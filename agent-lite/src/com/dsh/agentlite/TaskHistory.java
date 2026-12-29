@@ -33,6 +33,16 @@ public final class TaskHistory {
         return new File(ctx.getExternalFilesDir(null), "task_history.jsonl");
     }
 
+    private static List<Record> sCache;
+    private static long sCacheMtime = -1L;
+    private static long sCacheLen = -1L;
+
+    private static void invalidateCache() {
+        sCache = null;
+        sCacheMtime = -1L;
+        sCacheLen = -1L;
+    }
+
     public static synchronized void append(Context ctx, String task,
                                            String result, String detail, int steps,
                                            long runId, String commandId) {
@@ -49,6 +59,7 @@ public final class TaskHistory {
             FileWriter w = new FileWriter(file(ctx), true);
             w.write(o.toString() + "\n");
             w.close();
+            invalidateCache();
             SyncClient.onTaskFinished(ctx);   // 终态落档即触发增量上行（内部异步，不阻塞）
         } catch (Exception ignored) { }
     }
@@ -74,13 +85,21 @@ public final class TaskHistory {
         return out;
     }
 
-    /** 全量记录，最新在前。 */
+    /** 全量记录，最新在前（带文件时间戳与长度缓存，避免重复磁盘读取与 JSON 解析）。 */
     public static synchronized List<Record> list(Context ctx) {
+        File f = file(ctx);
+        if (!f.exists()) {
+            invalidateCache();
+            return new ArrayList<>();
+        }
+        long mtime = f.lastModified();
+        long len = f.length();
+        if (sCache != null && sCacheMtime == mtime && sCacheLen == len) {
+            return new ArrayList<>(sCache);
+        }
         List<Record> out = new ArrayList<>();
         try {
-            File f = file(ctx);
-            if (!f.exists()) return out;
-            byte[] buf = new byte[(int) f.length()];
+            byte[] buf = new byte[(int) len];
             java.io.FileInputStream in = new java.io.FileInputStream(f);
             int off = 0, n;
             while (off < buf.length && (n = in.read(buf, off, buf.length - off)) > 0) off += n;
@@ -98,11 +117,15 @@ public final class TaskHistory {
                 r.steps = o.optInt("steps");
                 out.add(r);
             }
+            sCache = out;
+            sCacheMtime = mtime;
+            sCacheLen = len;
         } catch (Exception ignored) { }
-        return out;
+        return new ArrayList<>(out);
     }
 
     public static synchronized void clear(Context ctx) {
+        invalidateCache();
         try { file(ctx).delete(); } catch (Exception ignored) { }
     }
 }

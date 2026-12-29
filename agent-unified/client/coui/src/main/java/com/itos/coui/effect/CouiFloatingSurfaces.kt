@@ -249,6 +249,8 @@ private fun Modifier.floatingSurfaces(
     val view = LocalView.current
     val lightZCache = remember(configuration, density, view) { FloatArray(1) { Float.NaN } }
     val shadowLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
+    val shadowSignatures = remember(renderer) { Array(renderer.surfaceCount) { FloatArray(8) { Float.NaN } } }
+    val shadowColors = remember(renderer) { IntArray(renderer.surfaceCount) { Int.MIN_VALUE } }
     val causticLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
     val materialLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
     // 退出组合后父层仍可能引用最后一帧，内层节点随外层录制一起释放。
@@ -460,21 +462,37 @@ private fun Modifier.floatingSurfaces(
                     if (!nodes[index].visible) return@forEachIndexed
                     val bounds = nodes[index].bounds
                     val node = nodes[index]
+                    val sh = shadows[index]
+                    val sx = windowOrigin.x + layer.translationX
+                    val sy = windowOrigin.y + layer.translationY
+                    val colorArgb = sh.color.toArgb()
+                    val sig = shadowSignatures[index]
+                    val dirty = shadowColors[index] != colorArgb ||
+                        sig[0] != bounds.width || sig[1] != bounds.height ||
+                        sig[2] != node.scaleX || sig[3] != node.scaleY ||
+                        sig[4] != sx || sig[5] != sy ||
+                        sig[6] != node.alpha || sig[7] != sh.elevation
+                    if (!dirty) return@forEachIndexed
+                    shadowColors[index] = colorArgb
+                    sig[0] = bounds.width; sig[1] = bounds.height
+                    sig[2] = node.scaleX; sig[3] = node.scaleY
+                    sig[4] = sx; sig[5] = sy
+                    sig[6] = node.alpha; sig[7] = sh.elevation
                     val recordSize = IntSize(ceil(bounds.width * node.scaleX).toInt().coerceAtLeast(1),
                         ceil(bounds.height * node.scaleY).toInt().coerceAtLeast(1))
-                    // 纯投影不录制 drawContent; 显式 Density 避免重定向外层作用域后形成循环引用。
+                    // 仅在浮层几何/缩放/透明度变化时重录投影，避免 165Hz 正文滚动时每帧重复重绘静态底栏阴影。
                     layer.record(density = recordingDensity, layoutDirection = layoutDirection, size = recordSize) {
                         drawIntoCanvas { canvas ->
                             val roundedRect = node.cornerRadius != null &&
                                 node.resolvedCornerRadius < min(bounds.width, bounds.height) * 0.5f
                             renderer.shadowRenderer.draw(canvas.nativeCanvas, index, bounds.width, bounds.height,
-                                node.scaleX, node.scaleY, windowOrigin.x + layer.translationX,
-                                windowOrigin.y + layer.translationY, node.alpha, shadows[index].color.toArgb(),
-                                shadows[index].elevation, shadows[index].lightY,
-                                if (shadows[index].lightZ > 0f) shadows[index].lightZ else defaultLightZ,
-                                shadows[index].lightRadius,
+                                node.scaleX, node.scaleY, sx,
+                                sy, node.alpha, sh.color.toArgb(),
+                                sh.elevation, sh.lightY,
+                                if (sh.lightZ > 0f) sh.lightZ else defaultLightZ,
+                                sh.lightRadius,
                                 if (roundedRect) CouiShadowOutline.RoundRect
-                                else if (shadows[index].smoothCorner) CouiShadowOutline.SmoothCapsule else CouiShadowOutline.Oval,
+                                else if (sh.smoothCorner) CouiShadowOutline.SmoothCapsule else CouiShadowOutline.Oval,
                                 radius = node.resolvedCornerRadius, clipping = !roundedRect)
                         }
                     }

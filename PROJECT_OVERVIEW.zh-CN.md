@@ -2774,3 +2774,14 @@ adb shell "rm /sdcard/Android/data/com.dsh.agentlite/files/project_progress.txt"
 - 19:35 重编直装 PLK110 实机全屏验收（首页/例句/上滑淡出/功能/充值/登录/设置零崩溃），同步 `agent-unified/client` 7 处变更且 4 项门禁全绿（22/17/9/18）（源:命令:adb install -r；测试）
 - 19:36 终态: done（已提交推送至 `fork/feat/agent-lite-coui-17-ui`）
 
+### 2026-12-29 19:45 +08 · 项目:agent-lite +repo · 会话:f7eaf2a8 · 165Hz 高刷适配、低端设备分层与后端重构
+- 19:45 采集 PLK110（165Hz）优化前基线：卡顿 5.59%（旧口径 55.15%），P50/P90/P95/P99=9/16/20/38ms，主线程慢帧 72 次且含 500ms/1000ms 停顿（源:命令:adb shell dumpsys gfxinfo）
+- 19:50 重构高刷物理与后端：放开 `CouiScrollPhysics` 至 3.5ms 步长；新增 `AppExecutors` 与 `DevicePerfProfile`（165Hz 窗口模式协商 + `自动/旗舰高刷/低配流畅` 三档）；将 `RootShell`/`A11yGuard`/`KeepAliveGuide`/`refreshManageCounts`/`AgentSettingsController` 迁出主线程并为 `TaskHistory`/`MemoryStore`/`FlowMemory` 加缓存；低内存机跳过 180MB Whisper 冷启预热并回收 `AgentEngine` 中间 Bitmap（源:用户请求；文件:agent-lite/app/src/main/kotlin/com/dsh/agentlite/perf/DevicePerfProfile.kt）
+- 19:53 重构 Compose 渲染与 R8 发布：`AgentCouiIcons`/`AgentPaletteGrid` 改 `drawWithCache`，隔离 `HomeSearchBarSlot` 量化重组，新增 `LocalCouiLiveBlurEnabled` 支持低配零着色器降级与 `CouiGradientBlur`/`CouiFloatingSurfaces` 缓存；开启 R8 与资源瘦身（`proguard-rules.pro`，APK 2.87MB），验证 Debug/Release 双构建通过（源:文件:agent-lite/app/build.gradle.kts；命令:gradlew :app:assembleRelease）
+- 20:01 修复 `CouiBackdrop` 空闲跳过误伤顶栏 `destination` 导致的搜索栏无模糊透字/边缘反射问题（拆出显式 `skipRecordWhenIdle` 仅用于 `CouiMenuBackdrop` 与低配 `Scaffold`，恢复 `2px` 原厂模糊步长），并补齐低配降级底栏 56dp 比例与轻描边；PLK110 实机双档验收零崩溃且视觉对齐 ColorOS 17 官方设置（165Hz 卡顿 1.37%/旧口径 14.98%/冷启 228ms/主线程停顿清零；低配流畅 0.40%/P50=5ms/GPU=3ms，详见 `docs/COUI_17_FRONTEND_OPTIMIZATION.zh-CN.md` §5）（源:用户请求；命令:adb shell dumpsys gfxinfo）
+- 20:03 同步 `agent-unified/client` 镜像并复跑 4 项门禁全绿（`elder_ui_guard` 22/22、`spec_ux_001` 17/17、`global_review` 9/9、`CouiSpecsTest` 18/18）（源:测试）
+- 20:13 补齐横屏/宽屏全链路适配：开启 `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` 消除左侧挖孔黑条；5 个手机 Activity 配 `configChanges` 原地无缝旋转；横屏紧凑 `CollapsingTopAppBar`/`LargeTopAppBar`/`NavigationBar` 与居中弹窗；新增 `LocalCouiGroupHorizontalMargin` 与 `AgentAdaptiveTwoColumn` 完成首页/搜索/功能/设置/登录/充值对称双栏布局及底抽屉紧凑适配；R8 Release 直装 PLK110 横屏 5 屏实机验收零崩溃（冷启 248ms），同步 `agent-unified/client` 镜像、更新文档 §6 且 4 项门禁全绿（源:用户请求；文件:agent-lite/app/src/main/kotlin/com/dsh/agentlite/ui/AgentCouiTheme.kt；测试）
+- 20:19 按用户反馈将横屏双栏升级为逐行等高对称网格（`LocalCouiGroupFillHeight` + `AgentSymmetricRow`）：首页 1/2 行、功能页 1/2 行、设置页 1/2 行及登录/充值页左右卡片顶底像素级齐平（首页「试试点一句」横屏改 2×2 磁贴并收紧首屏高度避免底栏遮挡），重编 Release 直装 PLK110 验收零崩溃（冷启 238ms），同步 `agent-unified/client` 37 处镜像且 4 项门禁全绿（源:用户请求；文件:agent-lite/app/src/main/kotlin/com/dsh/agentlite/ui/AgentCouiTheme.kt；测试）
+- 20:21 统一横屏三 Tab（`Agent Lite`/`功能`/`设置`）顶栏高度（`46.dp`）、左边距（`16.dp`）、字号（`24.dp`）与垂直居中位置，消除横屏左右横滑与滚动切页时的标题跳动；重编直装 PLK110 实测 4 屏齐平零崩溃，同步镜像并过全量门禁（源:用户请求；文件:agent-lite/coui/src/main/java/com/itos/coui/topappbar/CollapsingTopAppBar.kt）
+- 20:21 终态: done（已完成 165Hz/低端分层、搜索栏模糊修复、横屏逐行等高对称及横滑顶栏位置统一，直装 PLK110 实测通过，待用户确认是否提交推送）
+

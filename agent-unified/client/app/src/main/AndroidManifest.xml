@@ -30,6 +30,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -40,18 +41,21 @@
         <activity
             android:name=".PurchaseActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:label="额度充值" />
 
         <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="设置"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:launchMode="singleTop"/>
 
         <activity
             android:name=".LoginActivity"
             android:exported="false"
             android:label="账号登录"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:launchMode="singleTop"/>
 
         <activity
@@ -64,6 +68,7 @@
             android:name=".AssistActivity"
             android:exported="true"
             android:theme="@style/Theme.AgentLite.Translucent"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:launchMode="singleTop"
             android:excludeFromRecents="true">
             <intent-filter>

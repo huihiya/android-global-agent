@@ -66,7 +66,14 @@ class CouiBackdrop internal constructor(
     private var sampleCount = 0L
     private var lastRecordMs = 0L
     private var isolateWhenIdle = true
+    private var skipRecordWhenIdle = false
     private var activeConsumers = 0
+    private var hasCrossWindowConsumer = false
+    internal var onNeedsRecord: (() -> Unit)? = null
+    internal val shouldRecord: Boolean
+        get() = !skipRecordWhenIdle || isolateWhenIdle || activeConsumers > 0 || CouiRenderDiagnostics.enabled
+    internal val needsCrossWindowPreDraw: Boolean
+        get() = (isolateWhenIdle || activeConsumers > 0 || CouiRenderDiagnostics.enabled) && hasCrossWindowConsumer
     private val redrawSignal = mutableStateOf(Unit, neverEqualPolicy())
     private val sourceToTarget = Matrix()
     // 首次采样可能先于源绘制, 就绪状态必须唤醒已等待的消费者。
@@ -83,6 +90,13 @@ class CouiBackdrop internal constructor(
         updateCompositingStrategy()
     }
 
+    /** 仅对由消费者显式 RetainWhileComposed 的背景源（如跨窗口弹窗源或关闭实时模糊的页面源）启用空闲跳过录制。 */
+    internal fun setSkipRecordWhenIdle(skip: Boolean) {
+        val wasRecording = shouldRecord
+        skipRecordWhenIdle = skip
+        if (!wasRecording && shouldRecord) onNeedsRecord?.invoke()
+    }
+
     /** 材质组合在退出动画期间仍须存在, 源及父链随该组合成对保留和释放。 */
     @Composable
     internal fun RetainWhileComposed() {
@@ -93,14 +107,17 @@ class CouiBackdrop internal constructor(
     }
 
     private fun retain() {
+        val wasInactive = !shouldRecord
         activeConsumers++
         parent?.retain()
         updateCompositingStrategy()
+        if (wasInactive) onNeedsRecord?.invoke()
     }
 
     private fun release() {
         check(activeConsumers > 0) { "背景源消费者必须成对释放" }
         activeConsumers--
+        if (activeConsumers == 0) hasCrossWindowConsumer = false
         parent?.release()
         updateCompositingStrategy()
     }
@@ -122,7 +139,10 @@ class CouiBackdrop internal constructor(
         val source = coordinates ?: return
         if (!recorded || !source.isAttached || !target.isAttached) return
         // 同窗口沿用 RenderNode 依赖更新; 仅跨窗口订阅 PreDraw, 避免持续驱动页面重绘。
-        if (source.findRootCoordinates() !== target.findRootCoordinates()) redrawSignal.value
+        if (source.findRootCoordinates() !== target.findRootCoordinates()) {
+            hasCrossWindowConsumer = true
+            redrawSignal.value
+        }
         val width = source.size.width.toFloat()
         val height = source.size.height.toFloat()
         if (width <= 0f || height <= 0f) return
@@ -143,6 +163,14 @@ class CouiBackdrop internal constructor(
     }
 
     internal fun recordAndDraw(scope: ContentDrawScope) {
+        if (!shouldRecord) {
+            // Fast path: only bypass recording when explicitly opted-in via skipRecordWhenIdle
+            // (e.g. ProvideCouiMenuBackdrop while no dialog is open, or LOW_END liveBlur=false).
+            // TopAppBarSurface's destination backdrop keeps skipRecordWhenIdle=false so SearchBar
+            // and TopAppBarButton always sample the real blurred top-bar layer.
+            drawSource(scope)
+            return
+        }
         if (CouiRenderDiagnostics.enabled) drawPassCount++
         scope.apply {
             // 使用 DrawScope 的 record 重定向 Canvas, 补底和 drawContent 共用同一份录制。
@@ -156,7 +184,7 @@ class CouiBackdrop internal constructor(
             drawLayer(layer)
         }
         recorded = true
-        invalidate()
+        if (hasCrossWindowConsumer) invalidate()
     }
 
     internal fun invalidate() {
@@ -231,6 +259,7 @@ private class BackdropNode(var backdrop: CouiBackdrop) : Modifier.Node(), DrawMo
 
     override fun onAttach() {
         // Dialog 内必须从实际节点取得 View, 不使用外层 Composition 的 LocalView。
+        backdrop.onNeedsRecord = { invalidateDraw() }
         observer = requireView().viewTreeObserver.also { it.addOnPreDrawListener(this) }
         if (CouiRenderDiagnostics.enabled) {
             observer?.addOnWindowFocusChangeListener(this)
@@ -239,6 +268,7 @@ private class BackdropNode(var backdrop: CouiBackdrop) : Modifier.Node(), DrawMo
     }
 
     override fun onDetach() {
+        backdrop.onNeedsRecord = null
         val current = observer?.takeIf { it.isAlive } ?: requireView().viewTreeObserver
         current.removeOnPreDrawListener(this)
         current.removeOnWindowFocusChangeListener(this)
@@ -248,7 +278,9 @@ private class BackdropNode(var backdrop: CouiBackdrop) : Modifier.Node(), DrawMo
     }
 
     override fun onPreDraw(): Boolean {
-        backdrop.invalidate()
+        if (backdrop.needsCrossWindowPreDraw) {
+            backdrop.invalidate()
+        }
         return true
     }
 

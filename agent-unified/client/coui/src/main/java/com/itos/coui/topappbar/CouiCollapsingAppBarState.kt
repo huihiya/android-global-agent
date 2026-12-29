@@ -171,12 +171,13 @@ class CouiCollapsingAppBarState internal constructor(rangePx: Float, initialFrac
     }
 
     internal fun updateRange(density: Density, hasSearchBar: Boolean = this.hasSearchBar,
-        expandedHeight: Dp = this.expandedHeight, collapsedHeight: Dp = this.collapsedHeight) {
+        expandedHeight: Dp = this.expandedHeight, collapsedHeight: Dp = this.collapsedHeight,
+        searchTitleHeight: Dp = CouiCollapsingAppBarDefaults.titleHeight) {
         this.hasSearchBar = hasSearchBar
         this.expandedHeight = expandedHeight
         this.collapsedHeight = collapsedHeight
         val range = with(density) {
-            if (hasSearchBar) CouiCollapsingAppBarDefaults.titleHeight.roundToPx().toFloat()
+            if (hasSearchBar) searchTitleHeight.roundToPx().toFloat()
             else (expandedHeight.roundToPx() - collapsedHeight.roundToPx()).toFloat().coerceAtLeast(1f)
         }
         if (range == rangePx) return

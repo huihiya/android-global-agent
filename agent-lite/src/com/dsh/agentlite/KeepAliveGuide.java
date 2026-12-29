@@ -55,23 +55,61 @@ public final class KeepAliveGuide {
         }
     }
 
-    /** 守护进程（:guard）是否存活——通过 /proc 下的进程名粗查（零 root 可行）。 */
+    private static volatile long sGuardCheckedMs;
+    private static volatile boolean sGuardAliveCache;
+
+    /**
+     * 守护进程（:guard）是否存活（零 root）。
+     *
+     * <p>优先走 {@link android.app.ActivityManager#getRunningAppProcesses()}（毫秒级、零文件遍历），
+     * 并带 3 秒 TTL 缓存，彻底避免每次刷新页面在主线程扫描数百个 {@code /proc/<pid>/cmdline} 造成掉帧。
+     */
     public static boolean guardProcessAlive(Context ctx) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - sGuardCheckedMs < 3000L) {
+            return sGuardAliveCache;
+        }
+        boolean alive = false;
+        String self = ctx.getPackageName() + ":guard";
         try {
-            java.io.File proc = new java.io.File("/proc");
-            String self = ctx.getPackageName() + ":guard";
-            String[] pids = proc.list();
-            if (pids == null) return false;
-            for (String pid : pids) {
-                if (!pid.matches("\\d+")) continue;
-                try (java.io.BufferedReader r = new java.io.BufferedReader(
-                        new java.io.FileReader("/proc/" + pid + "/cmdline"))) {
-                    String line = r.readLine();
-                    if (line != null && line.replace("\u0000", "").trim().equals(self)) return true;
-                } catch (Throwable ignored) { }
+            android.app.ActivityManager am =
+                    (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                java.util.List<android.app.ActivityManager.RunningAppProcessInfo> procs =
+                        am.getRunningAppProcesses();
+                if (procs != null) {
+                    for (android.app.ActivityManager.RunningAppProcessInfo p : procs) {
+                        if (self.equals(p.processName)) {
+                            alive = true;
+                            break;
+                        }
+                    }
+                    sGuardAliveCache = alive;
+                    sGuardCheckedMs = now;
+                    return alive;
+                }
             }
         } catch (Throwable ignored) { }
-        return false;
+        try {
+            java.io.File proc = new java.io.File("/proc");
+            String[] pids = proc.list();
+            if (pids != null) {
+                for (String pid : pids) {
+                    if (!pid.matches("\\d+")) continue;
+                    try (java.io.BufferedReader r = new java.io.BufferedReader(
+                            new java.io.FileReader("/proc/" + pid + "/cmdline"))) {
+                        String line = r.readLine();
+                        if (line != null && line.replace("\u0000", "").trim().equals(self)) {
+                            alive = true;
+                            break;
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            }
+        } catch (Throwable ignored) { }
+        sGuardAliveCache = alive;
+        sGuardCheckedMs = now;
+        return alive;
     }
 
     /** 一句话状态摘要（供 UI 显示）。 */

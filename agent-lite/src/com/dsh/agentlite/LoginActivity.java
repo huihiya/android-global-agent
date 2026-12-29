@@ -54,6 +54,7 @@ public class LoginActivity extends ComponentActivity {
             couiLogin = new AgentLoginUiState();
             couiLogin.setThemeMode(CouiThemeEngine.themeMode(this));
             couiLogin.setPaletteId(prefs.couiPaletteId());
+            couiLogin.setPerfMode(prefs.perfMode());
             couiLogin.setName(prefs.accountName());
             couiLogin.setNameRule(AccountClient.NAME_RULE);
             couiLogin.setKeyRule(AccountClient.KEY_RULE);
@@ -146,6 +147,7 @@ public class LoginActivity extends ComponentActivity {
         if (couiLogin != null) {
             couiLogin.setThemeMode(CouiThemeEngine.themeMode(this));
             couiLogin.setPaletteId(prefs.couiPaletteId());
+            couiLogin.setPerfMode(prefs.perfMode());
         }
         refreshCurrent();
     }

@@ -31,7 +31,7 @@ import android.provider.Settings;
  */
 public final class A11yGuard {
     private static final String TAG = "A11yGuard";
-    private static final long SELF_CHECK_PERIOD_MS = 5_000;    // 周期自检间隔（observer 在部分 ROM 不可靠，轮询是兜底主力）
+    private static final long SELF_CHECK_PERIOD_MS = 15_000;   // 周期自检间隔（降频省电且放到后台 IO 线程，避免低端机频繁唤醒/主线程 IPC 掉帧）
     private static final long REPAIR_THROTTLE_MS = 8_000;      // 修复节流
     private static final long CHECK_DEBOUNCE_MS = 2_000;       // 自检防抖
     private static final long LOST_GRACE_MS = 3_000;           // 掉线后等待系统自行重绑的宽限期
@@ -89,8 +89,8 @@ public final class A11yGuard {
             try {
                 ContentResolver cr = app.getContentResolver();
                 sObserver = new ContentObserver(sHandler) {
-                    @Override public void onChange(boolean self) { check(app, "设置变更"); }
-                    @Override public void onChange(boolean self, android.net.Uri uri) { check(app, "设置变更"); }
+                    @Override public void onChange(boolean self) { AppExecutors.io(() -> check(app, "设置变更")); }
+                    @Override public void onChange(boolean self, android.net.Uri uri) { AppExecutors.io(() -> check(app, "设置变更")); }
                 };
                 cr.registerContentObserver(
                         Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, sObserver);
@@ -102,8 +102,8 @@ public final class A11yGuard {
             }
         }
         startPeriodic(app);
-        // 安装即自检一次（覆盖"上次掉线后进程被杀，如今重启"的场景）
-        check(app, "启动自检");
+        // 安装即异步自检一次（覆盖"上次掉线后进程被杀，如今重启"的场景），不阻塞主线程
+        AppExecutors.io(() -> check(app, "启动自检"));
     }
 
     /** 服务掉线回调（onUnbind/onDestroy 调用）：宽限后再查，避免系统正在重绑时误判。 */
@@ -113,14 +113,14 @@ public final class A11yGuard {
         sLostCount++;
         log("检测到服务掉线（累计 " + sLostCount + " 次），" + (LOST_GRACE_MS / 1000) + "s 后复查");
         if (sHandler == null) sHandler = new Handler(Looper.getMainLooper());
-        sHandler.postDelayed(() -> check(app, "掉线复查"), LOST_GRACE_MS);
+        sHandler.postDelayed(() -> AppExecutors.io(() -> check(app, "掉线复查")), LOST_GRACE_MS);
     }
 
     /**
      * 自检 + 必要时修复。返回 true 表示当前健康（服务已连接）。
      * @param reason 触发原因（写入日志，便于回溯掉线规律）
      */
-    public static boolean check(Context ctx, String reason) {
+    public static synchronized boolean check(Context ctx, String reason) {
         if (ctx == null) return false;
         Context app = ctx.getApplicationContext();
         long now = System.currentTimeMillis();
@@ -222,7 +222,7 @@ public final class A11yGuard {
         if (sPeriodic != null) return;
         sPeriodic = new Runnable() {
             @Override public void run() {
-                check(app, "周期自检");
+                AppExecutors.io(() -> check(app, "周期自检"));
                 sHandler.postDelayed(this, SELF_CHECK_PERIOD_MS);
             }
         };

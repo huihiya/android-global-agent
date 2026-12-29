@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,6 +37,8 @@ import com.itos.coui.theme.CouiTheme
 class AgentSettingsUiState {
   var themeMode by mutableStateOf(CouiSpecs.MODE_SYSTEM)
   var paletteId by mutableStateOf(CouiSpecs.CURATED_PALETTES[0].id)
+  var perfMode by mutableStateOf("auto")
+  var perfSummary by mutableStateOf("自动适配当前屏幕刷新率与内存")
 
   // Account & Quota
   var loggedIn by mutableStateOf(false)
@@ -83,6 +86,7 @@ class AgentSettingsUiState {
 interface AgentSettingsCallbacks {
   fun onThemeModeChanged(mode: String)
   fun onPaletteChanged(paletteId: String)
+  fun onPerfModeChanged(mode: String)
   fun onOpenLogin()
   fun onOpenPurchase()
   fun onRefreshQuota()
@@ -115,154 +119,226 @@ internal fun AgentSettingsBody(
   dark: Boolean
 ) {
   val scheme = CouiTheme.colorScheme
+  val isLandscape = rememberIsLandscapeLayout()
   val modeIndex = when (CouiSpecs.normalizeThemeMode(state.themeMode)) {
     CouiSpecs.MODE_LIGHT -> 0
     CouiSpecs.MODE_DARK -> 1
     else -> 2
   }
-
-  // 1. 外观与主题（ColorOS 17 分段器 + 4×2 四色叠点主题网格）
-  CouiGroup(title = "外观与主题") {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-      CouiSegmentedControl(
-        modifier = Modifier.fillMaxWidth(),
-        labels = listOf("浅色", "深色", "跟随系统"),
-        selectedIndex = modeIndex,
-        onSelected = { idx ->
-          val next = when (idx) {
-            0 -> CouiSpecs.MODE_LIGHT
-            1 -> CouiSpecs.MODE_DARK
-            else -> CouiSpecs.MODE_SYSTEM
-          }
-          state.themeMode = next
-          cb.onThemeModeChanged(next)
-        },
-        dark = dark
-      )
-      Spacer(Modifier.height(14.dp))
-      AgentPaletteGrid(
-        selectedId = state.paletteId,
-        dark = dark,
-        onSelect = { spec ->
-          state.paletteId = spec.id
-          cb.onPaletteChanged(spec.id)
-        }
-      )
-    }
+  val perfIndex = when (state.perfMode) {
+    "high" -> 1
+    "low" -> 2
+    else -> 0
   }
 
-  // 2. 我的账号与额度（COUI 列表行风格，告别堆砌大按钮）
-  CouiGroup(title = "我的账号") {
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.AccountWallet, dark) },
-      title = { CouiText(text = state.accountText, kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = state.quotaText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = { CouiChevron() },
-      onClick = cb::onOpenLogin
-    )
-    CouiDivider(startIndent = 56.dp)
-    CouiItem(
-      title = { CouiText(text = "额度充值", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "DeepSeek 官方充值或配置自有 API Key", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = { CouiChevron() },
-      onClick = cb::onOpenPurchase
-    )
-    CouiDivider()
-    CouiItem(
-      title = { CouiText(text = "刷新额度与设备", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = state.devicesText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = { CouiChevron() },
-      onClick = cb::onRefreshQuota
-    )
-    if (state.loggedIn) {
-      CouiDivider()
-      CouiTextField(
-        value = state.redeemCode,
-        onValueChange = { state.redeemCode = it },
-        title = "兑换码",
-        placeholder = "输入额度兑换码",
-        dark = dark
-      )
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+  // Row 1 (Symmetric equal height: 外观与主题 ~220dp vs 我的账号 ~215dp)
+  AgentSymmetricRow(
+    isLandscape = isLandscape,
+    left = {
+      // 1. 外观与主题（ColorOS 17 分段器 + 4×2 四色叠点主题网格）
+      CouiGroup(
+        modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+        title = "外观与主题"
       ) {
-        CouiButton(
-          modifier = Modifier.weight(1f),
-          style = CouiButtonStyle.Secondary,
-          enabled = !state.redeeming,
-          dark = dark,
-          onClick = { cb.onRedeem(state.redeemCode) }
-        ) {
-          CouiText(text = if (state.redeeming) "兑换中…" else "兑换额度", kind = CouiTextKind.Button)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+          CouiSegmentedControl(
+            modifier = Modifier.fillMaxWidth(),
+            labels = listOf("浅色", "深色", "跟随系统"),
+            selectedIndex = modeIndex,
+            onSelected = { idx ->
+              val next = when (idx) {
+                0 -> CouiSpecs.MODE_LIGHT
+                1 -> CouiSpecs.MODE_DARK
+                else -> CouiSpecs.MODE_SYSTEM
+              }
+              state.themeMode = next
+              cb.onThemeModeChanged(next)
+            },
+            dark = dark
+          )
+          Spacer(Modifier.height(14.dp))
+          AgentPaletteGrid(
+            selectedId = state.paletteId,
+            dark = dark,
+            onSelect = { spec ->
+              state.paletteId = spec.id
+              cb.onPaletteChanged(spec.id)
+            }
+          )
         }
-        CouiButton(
-          modifier = Modifier.weight(1f),
-          style = CouiButtonStyle.Primary,
-          colors = agentDangerButtonColors(dark),
-          dark = dark,
-          onClick = { state.confirmLogout = true }
-        ) {
-          CouiText(text = "退出登录", kind = CouiTextKind.Button)
+      }
+    },
+    right = {
+      // 2. 我的账号与额度（COUI 列表行风格）
+      CouiGroup(
+        modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+        title = "我的账号"
+      ) {
+        CouiItem(
+          icon = { AgentGlyphIcon(AgentGlyph.AccountWallet, dark) },
+          title = { CouiText(text = state.accountText, kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = state.quotaText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+          trailing = { CouiChevron() },
+          onClick = cb::onOpenLogin
+        )
+        CouiDivider(startIndent = 56.dp)
+        CouiItem(
+          title = { CouiText(text = "额度充值", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = "DeepSeek 官方充值或配置自有 API Key", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+          trailing = { CouiChevron() },
+          onClick = cb::onOpenPurchase
+        )
+        CouiDivider()
+        CouiItem(
+          title = { CouiText(text = "刷新额度与设备", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = state.devicesText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+          trailing = { CouiChevron() },
+          onClick = cb::onRefreshQuota
+        )
+        if (state.loggedIn) {
+          CouiDivider()
+          CouiTextField(
+            value = state.redeemCode,
+            onValueChange = { state.redeemCode = it },
+            title = "兑换码",
+            placeholder = "输入额度兑换码",
+            dark = dark
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            CouiButton(
+              modifier = Modifier.weight(1f),
+              style = CouiButtonStyle.Secondary,
+              enabled = !state.redeeming,
+              dark = dark,
+              onClick = { cb.onRedeem(state.redeemCode) }
+            ) {
+              CouiText(text = if (state.redeeming) "兑换中…" else "兑换额度", kind = CouiTextKind.Button)
+            }
+            CouiButton(
+              modifier = Modifier.weight(1f),
+              style = CouiButtonStyle.Primary,
+              colors = agentDangerButtonColors(dark),
+              dark = dark,
+              onClick = { state.confirmLogout = true }
+            ) {
+              CouiText(text = "退出登录", kind = CouiTextKind.Button)
+            }
+          }
         }
       }
     }
-  }
+  )
 
-  // 3. 让助手稳定工作（一眼看出哪些开关已开启）
-  CouiGroup(title = "让助手稳定工作") {
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.KeepAliveShield, dark) },
-      title = { CouiText(text = "无障碍服务", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "允许助手查看屏幕并替您点击操作", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-          CouiText(
-            text = if (state.a11yOk) "已开启" else "去开启",
-            kind = CouiTextKind.ItemValue,
-            color = if (state.a11yOk) agentOkText(dark) else agentErrText(dark)
+  // Row 2 (Symmetric equal height: 性能与刷新率 vs 让助手稳定工作)
+  AgentSymmetricRow(
+    isLandscape = isLandscape,
+    left = {
+      CouiGroup(
+        modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+        title = "性能与刷新率",
+        footer = if (isLandscape) null else "高刷屏幕自动适配最高流畅度；老旧或低内存手机选「低配流畅」可关闭重度毛玻璃，滑动更跟手省电。"
+      ) {
+        CouiItem(
+          icon = { AgentGlyphIcon(AgentGlyph.DisplaySun, dark) },
+          title = { CouiText(text = "当前运行档位", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = state.perfSummary, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
+        )
+        CouiDivider()
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+          CouiSegmentedControl(
+            modifier = Modifier.fillMaxWidth(),
+            labels = listOf("自动", "旗舰高刷", "低配流畅"),
+            selectedIndex = perfIndex,
+            onSelected = { idx ->
+              val next = when (idx) {
+                1 -> "high"
+                2 -> "low"
+                else -> "auto"
+              }
+              state.perfMode = next
+              cb.onPerfModeChanged(next)
+            },
+            dark = dark
           )
-          Spacer(Modifier.height(0.dp).padding(start = 4.dp))
-          CouiChevron()
         }
-      },
-      onClick = cb::onOpenA11y
-    )
-    CouiDivider(startIndent = 56.dp)
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.AuthLock, dark) },
-      title = { CouiText(text = "允许后台自启动", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "防止锁屏或清理后台后助手自动断开", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-          CouiText(text = "去设置", kind = CouiTextKind.ItemValue, color = scheme.onSurfaceVariant)
-          Spacer(Modifier.height(0.dp).padding(start = 4.dp))
-          CouiChevron()
-        }
-      },
-      onClick = cb::onOpenAutoStart
-    )
-    CouiDivider(startIndent = 56.dp)
-    CouiItem(
-      icon = { AgentGlyphIcon(AgentGlyph.DisplaySun, dark) },
-      title = { CouiText(text = "电池不限制后台", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-      summary = { CouiText(text = "保持长任务与语音响应不断线", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-      trailing = {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-          CouiText(
-            text = if (state.batteryOk) "已开启" else "建议开启",
-            kind = CouiTextKind.ItemValue,
-            color = if (state.batteryOk) agentOkText(dark) else agentWarnText(dark)
+        if (isLandscape) {
+          CouiDivider()
+          CouiItem(
+            title = { CouiText(text = "档位说明", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = {
+              CouiText(
+                text = "高刷屏幕自动适配最高流畅度；低配或省电时选「低配流畅」关闭重度毛玻璃",
+                kind = CouiTextKind.ItemSummary,
+                color = scheme.onSurfaceVariant
+              )
+            }
           )
-          Spacer(Modifier.height(0.dp).padding(start = 4.dp))
-          CouiChevron()
         }
-      },
-      onClick = cb::onOpenBatteryIgnore
-    )
-  }
+      }
+    },
+    right = {
+      // 3. 让助手稳定工作（一眼看出哪些开关已开启）
+      CouiGroup(
+        modifier = if (isLandscape) Modifier.fillMaxHeight() else Modifier,
+        title = "让助手稳定工作"
+      ) {
+        CouiItem(
+          icon = { AgentGlyphIcon(AgentGlyph.KeepAliveShield, dark) },
+          title = { CouiText(text = "无障碍服务", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = "允许助手查看屏幕并替您点击操作", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+          trailing = {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+              CouiText(
+                text = if (state.a11yOk) "已开启" else "去开启",
+                kind = CouiTextKind.ItemValue,
+                color = if (state.a11yOk) agentOkText(dark) else agentErrText(dark)
+              )
+              Spacer(Modifier.height(0.dp).padding(start = 4.dp))
+              CouiChevron()
+            }
+          },
+          onClick = cb::onOpenA11y
+        )
+        CouiDivider(startIndent = 56.dp)
+        CouiItem(
+          icon = { AgentGlyphIcon(AgentGlyph.AuthLock, dark) },
+          title = { CouiText(text = "允许后台自启动", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = "防止锁屏或清理后台后助手自动断开", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+          trailing = {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+              CouiText(text = "去设置", kind = CouiTextKind.ItemValue, color = scheme.onSurfaceVariant)
+              Spacer(Modifier.height(0.dp).padding(start = 4.dp))
+              CouiChevron()
+            }
+          },
+          onClick = cb::onOpenAutoStart
+        )
+        CouiDivider(startIndent = 56.dp)
+        CouiItem(
+          icon = { AgentGlyphIcon(AgentGlyph.DisplaySun, dark) },
+          title = { CouiText(text = "电池不限制后台", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+          summary = { CouiText(text = "保持长任务与语音响应不断线", kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+          trailing = {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+              CouiText(
+                text = if (state.batteryOk) "已开启" else "建议开启",
+                kind = CouiTextKind.ItemValue,
+                color = if (state.batteryOk) agentOkText(dark) else agentWarnText(dark)
+              )
+              Spacer(Modifier.height(0.dp).padding(start = 4.dp))
+              CouiChevron()
+            }
+          },
+          onClick = cb::onOpenBatteryIgnore
+        )
+      }
+    }
+  )
 
-  // 4. 高级设置（默认折叠，不给长辈增加干扰）
+  // Row 3 (Full-width symmetrical toggle bar)
   CouiGroup(title = "更多设置") {
     CouiItem(
       icon = { AgentGlyphIcon(AgentGlyph.AdvancedCards, dark) },
@@ -286,253 +362,259 @@ internal fun AgentSettingsBody(
   }
 
   if (state.advancedExpanded) {
-    // 4a. 模型与接口
-    CouiGroup(title = "模型与语音配置") {
-      CouiTextField(
-        value = state.baseUrl,
-        onValueChange = { state.baseUrl = it },
-        title = "API 地址",
-        placeholder = "https://api.deepseek.com/v1",
-        dark = dark
-      )
-      CouiDivider()
-      CouiTextField(
-        value = state.apiKey,
-        onValueChange = { state.apiKey = it },
-        title = "API Key",
-        placeholder = "sk-...",
-        visualTransformation = PasswordVisualTransformation(),
-        dark = dark
-      )
-      CouiDivider()
-      CouiTextField(
-        value = state.model,
-        onValueChange = { state.model = it },
-        title = "主模型名称",
-        placeholder = "例如 deepseek-flash / qwen3-vl-plus",
-        dark = dark
-      )
-      CouiDivider()
-      CouiItem(
-        title = { CouiText(text = "单模型模式", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-        summary = {
-          CouiText(
-            text = if (state.singleModel) "已开启：语音与规划均走主模型「${state.model.trim()}」"
-            else "已关闭：允许语音/规划分别指定模型",
-            kind = CouiTextKind.ItemSummary,
-            color = scheme.onSurfaceVariant
+    AgentAdaptiveTwoColumn(
+      isLandscape = isLandscape,
+      left = {
+        // 4a. 模型与接口
+        CouiGroup(title = "模型与语音配置") {
+          CouiTextField(
+            value = state.baseUrl,
+            onValueChange = { state.baseUrl = it },
+            title = "API 地址",
+            placeholder = "https://api.deepseek.com/v1",
+            dark = dark
           )
-        },
-        trailing = {
-          CouiSwitch(
-            checked = state.singleModel,
-            onCheckedChange = { checked ->
-              state.singleModel = checked
-              cb.onSingleModelChanged(checked)
+          CouiDivider()
+          CouiTextField(
+            value = state.apiKey,
+            onValueChange = { state.apiKey = it },
+            title = "API Key",
+            placeholder = "sk-...",
+            visualTransformation = PasswordVisualTransformation(),
+            dark = dark
+          )
+          CouiDivider()
+          CouiTextField(
+            value = state.model,
+            onValueChange = { state.model = it },
+            title = "主模型名称",
+            placeholder = "例如 deepseek-flash / qwen3-vl-plus",
+            dark = dark
+          )
+          CouiDivider()
+          CouiItem(
+            title = { CouiText(text = "单模型模式", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = {
+              CouiText(
+                text = if (state.singleModel) "已开启：语音与规划均走主模型「${state.model.trim()}」"
+                else "已关闭：允许语音/规划分别指定模型",
+                kind = CouiTextKind.ItemSummary,
+                color = scheme.onSurfaceVariant
+              )
             },
+            trailing = {
+              CouiSwitch(
+                checked = state.singleModel,
+                onCheckedChange = { checked ->
+                  state.singleModel = checked
+                  cb.onSingleModelChanged(checked)
+                },
+                dark = dark
+              )
+            }
+          )
+          CouiDivider()
+          CouiTextField(
+            value = state.asrModel,
+            onValueChange = { state.asrModel = it },
+            enabled = !state.singleModel,
+            title = "语音模型",
+            placeholder = "留空则走离线 / 主模型",
             dark = dark
           )
-        }
-      )
-      CouiDivider()
-      CouiTextField(
-        value = state.asrModel,
-        onValueChange = { state.asrModel = it },
-        enabled = !state.singleModel,
-        title = "语音模型",
-        placeholder = "留空则走离线 / 主模型",
-        dark = dark
-      )
-      CouiDivider()
-      CouiTextField(
-        value = state.asrBaseUrl,
-        onValueChange = { state.asrBaseUrl = it },
-        title = "云端语音地址（可选）",
-        placeholder = "留空优先本地离线 whisper",
-        dark = dark
-      )
-      CouiDivider()
-      CouiTextField(
-        value = state.asrApiKey,
-        onValueChange = { state.asrApiKey = it },
-        title = "云端语音 Key（可选）",
-        placeholder = "留空复用主 API Key",
-        visualTransformation = PasswordVisualTransformation(),
-        dark = dark
-      )
-      CouiDivider()
-      CouiTextField(
-        value = state.plannerModel,
-        onValueChange = { state.plannerModel = it },
-        enabled = !state.singleModel,
-        title = "规划模型（可选）",
-        placeholder = "留空复用主模型",
-        dark = dark
-      )
-      CouiDivider()
-      CouiTextField(
-        value = state.maxSteps,
-        onValueChange = { state.maxSteps = it },
-        title = "最大步数",
-        placeholder = "50",
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        dark = dark
-      )
-      CouiDivider()
-      CouiItem(
-        title = { CouiText(text = "附带屏幕截图（视觉模式）", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-        summary = {
-          CouiText(
-            text = "关闭后仅发控件树文本，更省流量与额度",
-            kind = CouiTextKind.ItemSummary,
-            color = scheme.onSurfaceVariant
-          )
-        },
-        trailing = {
-          CouiSwitch(
-            checked = state.vision,
-            onCheckedChange = { state.vision = it },
+          CouiDivider()
+          CouiTextField(
+            value = state.asrBaseUrl,
+            onValueChange = { state.asrBaseUrl = it },
+            title = "云端语音地址（可选）",
+            placeholder = "留空优先本地离线 whisper",
             dark = dark
           )
-        }
-      )
-      CouiDivider()
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        CouiButton(
-          modifier = Modifier.weight(1f),
-          style = CouiButtonStyle.Secondary,
-          dark = dark,
-          onClick = cb::onTestAsr
-        ) {
-          CouiText(text = "语音链路状态", kind = CouiTextKind.Button)
-        }
-        CouiButton(
-          modifier = Modifier.weight(1f),
-          style = CouiButtonStyle.Primary,
-          dark = dark,
-          onClick = cb::onSaveModelConfig
-        ) {
-          CouiText(text = "保存配置", kind = CouiTextKind.Button)
-        }
-      }
-    }
-
-    // 4b. Token 用量
-    CouiGroup(title = "用量统计") {
-      CouiItem(
-        icon = { AgentGlyphIcon(AgentGlyph.TokenBars, dark) },
-        title = { CouiText(text = "本机 Token 统计", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-        summary = { CouiText(text = state.tokensText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
-      )
-      CouiDivider()
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.End
-      ) {
-        CouiButton(
-          style = CouiButtonStyle.Secondary,
-          dark = dark,
-          onClick = { state.confirmResetTokens = true }
-        ) {
-          CouiText(text = "清零计数", kind = CouiTextKind.Button)
-        }
-      }
-    }
-
-    // 4c. 异形屏与坐标校准
-    CouiGroup(title = "屏幕与坐标校准") {
-      CouiItem(
-        icon = { AgentGlyphIcon(AgentGlyph.DisplaySun, dark) },
-        title = { CouiText(text = "设备形态", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-        summary = { CouiText(text = state.displayText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
-      )
-      CouiDivider()
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        CouiButton(
-          modifier = Modifier.weight(1f),
-          style = CouiButtonStyle.Secondary,
-          dark = dark,
-          onClick = cb::onRefreshDisplay
-        ) {
-          CouiText(text = "刷新参数", kind = CouiTextKind.Button)
-        }
-        CouiButton(
-          modifier = Modifier.weight(1f),
-          style = CouiButtonStyle.Secondary,
-          dark = dark,
-          onClick = cb::onCalibrateDisplay
-        ) {
-          CouiText(text = "坐标校准", kind = CouiTextKind.Button)
-        }
-      }
-    }
-
-    // 4d. 同步与局域网直连
-    CouiGroup(title = "云端同步与局域网") {
-      CouiItem(
-        icon = { AgentGlyphIcon(AgentGlyph.SyncOrbit, dark) },
-        title = { CouiText(text = "同步历史与记忆", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-        summary = { CouiText(text = state.syncHint, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
-        trailing = {
-          CouiSwitch(
-            checked = state.syncEnabled,
-            onCheckedChange = { on ->
-              state.syncEnabled = on
-              cb.onSyncEnabledChanged(on)
+          CouiDivider()
+          CouiTextField(
+            value = state.asrApiKey,
+            onValueChange = { state.asrApiKey = it },
+            title = "云端语音 Key（可选）",
+            placeholder = "留空复用主 API Key",
+            visualTransformation = PasswordVisualTransformation(),
+            dark = dark
+          )
+          CouiDivider()
+          CouiTextField(
+            value = state.plannerModel,
+            onValueChange = { state.plannerModel = it },
+            enabled = !state.singleModel,
+            title = "规划模型（可选）",
+            placeholder = "留空复用主模型",
+            dark = dark
+          )
+          CouiDivider()
+          CouiTextField(
+            value = state.maxSteps,
+            onValueChange = { state.maxSteps = it },
+            title = "最大步数",
+            placeholder = "50",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            dark = dark
+          )
+          CouiDivider()
+          CouiItem(
+            title = { CouiText(text = "附带屏幕截图（视觉模式）", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = {
+              CouiText(
+                text = "关闭后仅发控件树文本，更省流量与额度",
+                kind = CouiTextKind.ItemSummary,
+                color = scheme.onSurfaceVariant
+              )
             },
+            trailing = {
+              CouiSwitch(
+                checked = state.vision,
+                onCheckedChange = { state.vision = it },
+                dark = dark
+              )
+            }
+          )
+          CouiDivider()
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            CouiButton(
+              modifier = Modifier.weight(1f),
+              style = CouiButtonStyle.Secondary,
+              dark = dark,
+              onClick = cb::onTestAsr
+            ) {
+              CouiText(text = "语音链路状态", kind = CouiTextKind.Button)
+            }
+            CouiButton(
+              modifier = Modifier.weight(1f),
+              style = CouiButtonStyle.Primary,
+              dark = dark,
+              onClick = cb::onSaveModelConfig
+            ) {
+              CouiText(text = "保存配置", kind = CouiTextKind.Button)
+            }
+          }
+        }
+      },
+      right = {
+        // 4b. Token 用量
+        CouiGroup(title = "用量统计") {
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.TokenBars, dark) },
+            title = { CouiText(text = "本机 Token 统计", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = state.tokensText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
+          )
+          CouiDivider()
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.End
+          ) {
+            CouiButton(
+              style = CouiButtonStyle.Secondary,
+              dark = dark,
+              onClick = { state.confirmResetTokens = true }
+            ) {
+              CouiText(text = "清零计数", kind = CouiTextKind.Button)
+            }
+          }
+        }
+
+        // 4c. 异形屏与坐标校准
+        CouiGroup(title = "屏幕与坐标校准") {
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.DisplaySun, dark) },
+            title = { CouiText(text = "设备形态", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = state.displayText, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
+          )
+          CouiDivider()
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            CouiButton(
+              modifier = Modifier.weight(1f),
+              style = CouiButtonStyle.Secondary,
+              dark = dark,
+              onClick = cb::onRefreshDisplay
+            ) {
+              CouiText(text = "刷新参数", kind = CouiTextKind.Button)
+            }
+            CouiButton(
+              modifier = Modifier.weight(1f),
+              style = CouiButtonStyle.Secondary,
+              dark = dark,
+              onClick = cb::onCalibrateDisplay
+            ) {
+              CouiText(text = "坐标校准", kind = CouiTextKind.Button)
+            }
+          }
+        }
+
+        // 4d. 同步与局域网直连
+        CouiGroup(title = "云端同步与局域网") {
+          CouiItem(
+            icon = { AgentGlyphIcon(AgentGlyph.SyncOrbit, dark) },
+            title = { CouiText(text = "同步历史与记忆", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = state.syncHint, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) },
+            trailing = {
+              CouiSwitch(
+                checked = state.syncEnabled,
+                onCheckedChange = { on ->
+                  state.syncEnabled = on
+                  cb.onSyncEnabledChanged(on)
+                },
+                dark = dark
+              )
+            }
+          )
+          CouiDivider()
+          CouiItem(
+            title = { CouiText(text = "同步状态", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
+            summary = { CouiText(text = state.syncStatus, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
+          )
+          CouiDivider()
+          CouiTextField(
+            value = state.syncServer,
+            onValueChange = { state.syncServer = it },
+            title = "同步服务器地址",
+            placeholder = "留空恢复内置默认地址",
             dark = dark
           )
-        }
-      )
-      CouiDivider()
-      CouiItem(
-        title = { CouiText(text = "同步状态", kind = CouiTextKind.ItemTitle, color = scheme.onSurface) },
-        summary = { CouiText(text = state.syncStatus, kind = CouiTextKind.ItemSummary, color = scheme.onSurfaceVariant) }
-      )
-      CouiDivider()
-      CouiTextField(
-        value = state.syncServer,
-        onValueChange = { state.syncServer = it },
-        title = "同步服务器地址",
-        placeholder = "留空恢复内置默认地址",
-        dark = dark
-      )
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        CouiButton(
-          modifier = Modifier.weight(1f),
-          style = CouiButtonStyle.Secondary,
-          dark = dark,
-          onClick = cb::onSaveSyncServer
-        ) {
-          CouiText(text = "保存地址", kind = CouiTextKind.Button)
-        }
-        CouiButton(
-          modifier = Modifier.weight(1f),
-          style = CouiButtonStyle.Secondary,
-          dark = dark,
-          onClick = cb::onSyncNow
-        ) {
-          CouiText(text = "立即同步", kind = CouiTextKind.Button)
-        }
-        CouiButton(
-          modifier = Modifier.weight(1f),
-          style = CouiButtonStyle.Secondary,
-          dark = dark,
-          onClick = cb::onLanRendezvous
-        ) {
-          CouiText(text = "局域网", kind = CouiTextKind.Button)
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            CouiButton(
+              modifier = Modifier.weight(1f),
+              style = CouiButtonStyle.Secondary,
+              dark = dark,
+              onClick = cb::onSaveSyncServer
+            ) {
+              CouiText(text = "保存地址", kind = CouiTextKind.Button)
+            }
+            CouiButton(
+              modifier = Modifier.weight(1f),
+              style = CouiButtonStyle.Secondary,
+              dark = dark,
+              onClick = cb::onSyncNow
+            ) {
+              CouiText(text = "立即同步", kind = CouiTextKind.Button)
+            }
+            CouiButton(
+              modifier = Modifier.weight(1f),
+              style = CouiButtonStyle.Secondary,
+              dark = dark,
+              onClick = cb::onLanRendezvous
+            ) {
+              CouiText(text = "局域网", kind = CouiTextKind.Button)
+            }
+          }
         }
       }
-    }
+    )
   }
 }
 

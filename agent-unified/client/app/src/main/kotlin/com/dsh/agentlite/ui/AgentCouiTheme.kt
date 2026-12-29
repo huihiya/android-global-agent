@@ -3,7 +3,6 @@ package com.dsh.agentlite.ui
 import android.app.Activity
 import android.content.res.Configuration
 import android.os.Build
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,8 +10,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,15 +32,18 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -51,14 +56,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dsh.agentlite.coui.CouiSpecs
 import com.dsh.agentlite.coui.CouiThemeEngine
+import com.dsh.agentlite.perf.DevicePerfProfile
+import com.dsh.agentlite.perf.LocalAgentPerfConfig
 import com.itos.coui.button.CouiButtonColors
 import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogDefaults
 import com.itos.coui.dialog.CouiDialogPlacement
 import com.itos.coui.dialog.Dialog as CouiDialog
+import com.itos.coui.effect.LocalCouiContourGlowEnabled
+import com.itos.coui.effect.LocalCouiLiveBlurEnabled
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.icon.Icon as CouiIcon
+import com.itos.coui.layout.LocalCouiGroupFillHeight
+import com.itos.coui.layout.LocalCouiGroupHorizontalMargin
 import com.itos.coui.layout.Scaffold as CouiScaffold
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
 import com.itos.coui.menu.rememberCouiWindowBackdrop
@@ -86,18 +97,21 @@ import com.itos.coui.topappbar.TopAppBarButton as CouiTopAppBarButton
 internal fun AgentCouiTheme(
   themeMode: String,
   paletteId: String,
+  perfMode: String = "auto",
   content: @Composable (dark: Boolean, palette: CouiSpecs.PaletteSpec, scheme: CouiColorScheme) -> Unit
 ) {
   val ctx = LocalContext.current
-  val dark = remember(themeMode, ctx.resources.configuration.uiMode) {
+  val cfg = LocalConfiguration.current
+  val dark = remember(themeMode, cfg.uiMode) {
     when (CouiSpecs.normalizeThemeMode(themeMode)) {
       CouiSpecs.MODE_DARK -> true
       CouiSpecs.MODE_LIGHT -> false
-      else -> (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+      else -> (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
     }
   }
   val palette = remember(paletteId) { CouiSpecs.resolvePalette(paletteId) }
+  val perf = remember(ctx, perfMode) { DevicePerfProfile.resolve(ctx, perfMode) }
   val scheme = remember(dark, palette) {
     val base = if (dark) CouiPresets.Dark else CouiPresets.Light
     val accent = Color(palette.primary(dark))
@@ -120,11 +134,18 @@ internal fun AgentCouiTheme(
         ctrl.isAppearanceLightNavigationBars = !dark
       }
       CouiThemeEngine.applySystemBars(act, dark)
+      DevicePerfProfile.applyWindowRefreshRate(act, perf)
     }
   }
 
-  CouiTheme(darkTheme = dark, colorScheme = scheme) {
-    content(dark, palette, scheme)
+  CompositionLocalProvider(
+    LocalAgentPerfConfig provides perf,
+    LocalCouiContourGlowEnabled provides perf.contourGlowEnabled,
+    LocalCouiLiveBlurEnabled provides perf.liveBlurEnabled
+  ) {
+    CouiTheme(darkTheme = dark, colorScheme = scheme) {
+      content(dark, palette, scheme)
+    }
   }
 }
 
@@ -156,13 +177,19 @@ internal fun AgentCouiPage(
   content: @Composable (PaddingValues) -> Unit
 ) {
   val scheme = CouiTheme.colorScheme
+  val perf = LocalAgentPerfConfig.current
   val density = LocalDensity.current
+  val compactLandscape = LocalConfiguration.current.screenHeightDp < 480
   val behavior = scrollBehavior ?: CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior(scrollState)
-  val expandedTitleStyle = remember(title) {
-    if (title.length > 10) TextStyle(fontSize = 32.sp) else TextStyle.Default
+  val expandedTitleStyle = remember(title, compactLandscape) {
+    when {
+      compactLandscape -> TextStyle(fontSize = 24.sp)
+      title.length > 10 -> TextStyle(fontSize = 32.sp)
+      else -> TextStyle.Default
+    }
   }
 
-  ProvideCouiMenuBackdrop(isolateContent = false) { backdropModifier ->
+  val scaffoldBody: @Composable (Modifier) -> Unit = { backdropModifier ->
     Box(Modifier.fillMaxSize().then(backdropModifier)) {
       CouiScaffold(
         modifier = Modifier
@@ -185,7 +212,7 @@ internal fun AgentCouiPage(
                 color = scheme.onSurface,
                 backgroundColor = scheme.background,
                 dark = dark,
-                useCouiBlur = true,
+                useCouiBlur = perf.liveBlurEnabled,
                 searchBar = searchBar
               )
             } else {
@@ -196,7 +223,7 @@ internal fun AgentCouiPage(
                 color = scheme.onSurface,
                 backgroundColor = scheme.background,
                 dark = dark,
-                useCouiBlur = true
+                useCouiBlur = perf.liveBlurEnabled
               )
             }
           } else {
@@ -229,8 +256,10 @@ internal fun AgentCouiPage(
                 titleColor = scheme.onSurface,
                 dark = dark
               ),
+              expandedHeight = if (compactLandscape) 64.dp else CouiTopAppBarDefaults.expandedHeight,
+              collapsedHeight = if (compactLandscape) 48.dp else CouiTopAppBarDefaults.collapsedHeight,
               expandedTitleStyle = expandedTitleStyle,
-              useCouiBlur = true
+              useCouiBlur = perf.liveBlurEnabled
             )
           }
         },
@@ -244,7 +273,18 @@ internal fun AgentCouiPage(
         }
       }
     }
-    overlayDialogs()
+  }
+
+  if (perf.dialogKawaseBlur) {
+    ProvideCouiMenuBackdrop(isolateContent = false) { backdropModifier ->
+      scaffoldBody(backdropModifier)
+      overlayDialogs()
+    }
+  } else {
+    Box(Modifier.fillMaxSize()) {
+      scaffoldBody(Modifier)
+      overlayDialogs()
+    }
   }
 }
 
@@ -258,7 +298,8 @@ internal fun CouiOrbActionButton(
   dark: Boolean,
   onClick: () -> Unit
 ) {
-  if (Build.VERSION.SDK_INT >= 34) {
+  val liveBlur = LocalAgentPerfConfig.current.liveBlurEnabled
+  if (Build.VERSION.SDK_INT >= 34 && liveBlur) {
     CouiTopAppBarButton(onClick = onClick) {
       CouiIcon(
         imageVector = icon,
@@ -310,9 +351,11 @@ internal fun AgentCouiDialog(
   neutralAction: CouiDialogAction? = null,
   content: @Composable ColumnScope.() -> Unit = {}
 ) {
+  val perf = LocalAgentPerfConfig.current
+  val isLandscape = rememberIsLandscapeLayout()
   val windowBackdrop = rememberCouiWindowBackdrop()
-  val material = remember(dark, windowBackdrop) {
-    if (CouiDialogDefaults.isMaterialSupported() && windowBackdrop != null) {
+  val material = remember(dark, windowBackdrop, perf.dialogKawaseBlur) {
+    if (perf.dialogKawaseBlur && CouiDialogDefaults.isMaterialSupported() && windowBackdrop != null) {
       CouiDialogDefaults.material(dark)
     } else null
   }
@@ -324,10 +367,82 @@ internal fun AgentCouiDialog(
     title = title,
     message = message,
     dark = dark,
-    placement = CouiDialogPlacement.Bottom,
+    placement = if (isLandscape) CouiDialogPlacement.Center else CouiDialogPlacement.Bottom,
     material = material,
     content = content
   )
+}
+
+/** True on landscape phones and wide tablets where dual-column layout fits comfortably. */
+@Composable
+internal fun rememberIsLandscapeLayout(): Boolean {
+  val cfg = LocalConfiguration.current
+  return cfg.orientation == Configuration.ORIENTATION_LANDSCAPE ||
+    (cfg.screenWidthDp >= 600 && cfg.screenWidthDp > cfg.screenHeightDp)
+}
+
+/**
+ * Pixel-aligned symmetric pair row for COUI 17 cards:
+ * - Portrait: stacks [left] then [right] cleanly in a single column.
+ * - Landscape / wide screen: places [left] and [right] side-by-side with exact 16dp outer margins,
+ *   16dp center gutter, aligned tops, and equal stretched white card bottoms (`IntrinsicSize.Max` +
+ *   `LocalCouiGroupFillHeight = true`).
+ */
+@Composable
+internal fun AgentSymmetricRow(
+  isLandscape: Boolean,
+  left: @Composable BoxScope.() -> Unit,
+  right: @Composable BoxScope.() -> Unit
+) {
+  if (!isLandscape) {
+    Column(Modifier.fillMaxWidth()) {
+      Box(Modifier.fillMaxWidth(), content = left)
+      Box(Modifier.fillMaxWidth(), content = right)
+    }
+  } else {
+    CompositionLocalProvider(
+      LocalCouiGroupHorizontalMargin provides 8.dp,
+      LocalCouiGroupFillHeight provides true
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(IntrinsicSize.Max)
+          .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.Top
+      ) {
+        Box(Modifier.weight(1f).fillMaxHeight(), content = left)
+        Box(Modifier.weight(1f).fillMaxHeight(), content = right)
+      }
+    }
+  }
+}
+
+/**
+ * Responsive two-column stack for uneven multi-card groups when independent vertical stacking is desired.
+ */
+@Composable
+internal fun AgentAdaptiveTwoColumn(
+  isLandscape: Boolean,
+  left: @Composable ColumnScope.() -> Unit,
+  right: @Composable ColumnScope.() -> Unit
+) {
+  if (!isLandscape) {
+    Column(Modifier.fillMaxWidth()) {
+      left()
+      right()
+    }
+  } else {
+    CompositionLocalProvider(LocalCouiGroupHorizontalMargin provides 8.dp) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.Top
+      ) {
+        Column(Modifier.weight(1f)) { left() }
+        Column(Modifier.weight(1f)) { right() }
+      }
+    }
+  }
 }
 
 internal fun agentDangerButtonColors(dark: Boolean): CouiButtonColors =
@@ -425,17 +540,28 @@ internal fun AgentPaletteGrid(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.Center
             ) {
-              Canvas(Modifier.size(30.dp)) {
-                val r = size.minDimension * 0.25f
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val off = size.minDimension * 0.16f
-                val sw = spec.previewDots
-                drawCircle(Color(sw[0]), r, Offset(cx - off, cy - off))
-                drawCircle(Color(sw[1]), r, Offset(cx + off, cy - off))
-                drawCircle(Color(sw[2]), r, Offset(cx - off, cy + off))
-                drawCircle(Color(sw[3]), r, Offset(cx + off, cy + off))
-              }
+              Spacer(
+                Modifier
+                  .size(30.dp)
+                  .drawWithCache {
+                    val r = size.minDimension * 0.25f
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val off = size.minDimension * 0.16f
+                    val sw = spec.previewDots
+                    val c0 = Color(sw[0]); val c1 = Color(sw[1]); val c2 = Color(sw[2]); val c3 = Color(sw[3])
+                    val p0 = Offset(cx - off, cy - off)
+                    val p1 = Offset(cx + off, cy - off)
+                    val p2 = Offset(cx - off, cy + off)
+                    val p3 = Offset(cx + off, cy + off)
+                    onDrawBehind {
+                      drawCircle(c0, r, p0)
+                      drawCircle(c1, r, p1)
+                      drawCircle(c2, r, p2)
+                      drawCircle(c3, r, p3)
+                    }
+                  }
+              )
               Spacer(Modifier.height(6.dp))
               BasicText(
                 text = spec.labelZh,

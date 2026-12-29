@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,12 @@ object CouiPageDefaults {
 private fun CouiColorScheme.pageColors() = CouiPageColors(background, card, onSurface,
     onSurfaceVariant, onSurface.copy(alpha = .3f), accent, outlineVariant)
 
+/** 允许横屏双栏容器将分组外边距收紧至 8.dp（与外层 8.dp 叠加后保持 16.dp 外距与 16.dp 栏间距）。 */
+val LocalCouiGroupHorizontalMargin = compositionLocalOf { CouiPageDefaults.horizontalMargin }
+
+/** 允许横屏等高对称行将同排两张卡片的白底超椭圆拉伸至完全等高对齐。 */
+val LocalCouiGroupFillHeight = compositionLocalOf { false }
+
 /**
  * 一组相邻设置项共享项目平滑圆角；条件隐藏的条目不保留空白或分组端点。
  * 内部顶部留白按标题选择 Defaults；modifier.padding 在默认留白之外累加。
@@ -81,16 +88,25 @@ fun Group(
     colors: CouiPageColors = CouiPageDefaults.themeColors(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val hMargin = LocalCouiGroupHorizontalMargin.current
+    val fillHeight = LocalCouiGroupFillHeight.current
     val topSpacing = if (title.isNullOrEmpty()) CouiPageDefaults.groupSpacing else CouiPageDefaults.categoryTopSpacing
     Column(modifier.fillMaxWidth().padding(top = topSpacing)) {
-        if (!title.isNullOrEmpty()) Row(Modifier.padding(horizontal = 32.dp, vertical = 8.dp).heightIn(min = 16.dp),
+        if (!title.isNullOrEmpty()) Row(Modifier.padding(horizontal = hMargin + 16.dp, vertical = 8.dp).heightIn(min = 16.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(text = title, kind = CouiTextKind.GroupTitle, color = colors.summary, modifier =
                 Modifier.weight(1f).semantics { heading() }, textAlign = TextAlign.Start)
             headerActions()
         }
-        Column(Modifier.padding(horizontal = CouiPageDefaults.horizontalMargin).fillMaxWidth()
-            .clip(CouiPageDefaults.shape).background(colors.card), content = content)
+        Column(
+            Modifier
+                .padding(horizontal = hMargin)
+                .fillMaxWidth()
+                .then(if (fillHeight) Modifier.weight(1f) else Modifier)
+                .clip(CouiPageDefaults.shape)
+                .background(colors.card),
+            content = content
+        )
         if (!footer.isNullOrEmpty()) Footer(text = footer, color = colors.summary)
     }
 }
@@ -112,8 +128,9 @@ fun Divider(modifier: Modifier = Modifier,
 @Composable
 fun Footer(modifier: Modifier = Modifier, text: String,
     color: Color = CouiTheme.colorScheme.onSurfaceVariant) {
+    val hMargin = LocalCouiGroupHorizontalMargin.current
     Text(text = text, kind = CouiTextKind.GroupFooter, color = color, modifier =
-        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp), textAlign = TextAlign.Start)
+        modifier.fillMaxWidth().padding(horizontal = hMargin + 16.dp, vertical = 8.dp), textAlign = TextAlign.Start)
 }
 
 /**

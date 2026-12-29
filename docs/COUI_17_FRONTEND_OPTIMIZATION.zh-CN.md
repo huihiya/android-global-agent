@@ -53,3 +53,49 @@
   - `ui/AgentSecondaryScreens.kt` & `ui/AgentCouiHost.kt`：`SettingsActivity`、`LoginActivity`、`PurchaseActivity`、`AssistActivity`（真实 `45dp` `BottomSheet`）与 Java `ComponentActivity` 桥接。
 - **真机实测（PLK110 · Android 17 / API 37）**：`adb install -r` 直装通过、崩溃日志为 0，实机截屏验证首页/二级设置页上下滑大标题缩小与 AGSL 渐进模糊、`HorizontalPager` 切页、无灰块悬浮玻璃底栏、即时浅色/OLED 深色切换与底部 45dp Kawase 弹窗全部生效。
 
+## 5. 165Hz 高刷适配、低端设备分层与后端/渲染重构（2026-12-29）
+
+针对一加 15（`PLK110` · `1272×2772` · `165Hz`，单帧预算 `6.06ms`）出现的滚动掉帧与低配设备内存/GPU 压力，完成端到端渲染与后端重构（保持零 root 底线）：
+
+1. **165Hz 物理与刷新率协商**：
+   - `CouiScrollPhysics.kt` 最小帧步长从 `8ms`（最高 125Hz）放开至 `3.5ms`（支持 165/240Hz），消除 165Hz 下的阻尼速度抖动；`CouiScrollFlingBehavior.kt` / `CouiOverscrollEffect.kt` 增加空安全刷新率回退。
+   - 新增 `DevicePerfProfile.kt`（纯 Android API、零 root），按屏幕峰值刷新率、总内存、CPU 核数与省电模式分为 `HIGH_REFRESH` / `BALANCED` / `LOW_END` 三档，旗舰高刷自动协商 `preferredDisplayModeId` + `preferredRefreshRate`（实测 `PLK110` 窗口锁定 `modeId=5 / 165.0Hz`），设置页新增「性能与刷新率」分段切换（`自动` / `旗舰高刷` / `低配流畅`）。
+2. **UI 渲染管线与低端机零着色器降级**：
+   - `CouiBackdrop.kt` + `CouiMenuBackdrop.kt` + `Scaffold.kt`：引入显式 `skipRecordWhenIdle` 与跨窗口消费者跟踪，消除无弹窗时的整屏重复离屏录制与 165Hz `onPreDraw` 快照脏写，同时确保 `TopAppBarSurface` 模糊层始终完整录制供 `SearchBar` 采样（对齐官方 ColorOS 17 设置的奶油毛玻璃效果，零文字穿透/反射伪影）。
+   - `CouiGradientBlur.kt` 复用未变尺寸/色彩时的 `RenderEffect`（消除 165Hz 每帧重建两次原生 Shader 快照）；`CouiFloatingSurfaces.kt` 缓存静态浮层阴影录制。
+   - `AgentCouiIcons.kt` 与 `AgentPaletteGrid` 全面改用 `drawWithCache` 缓存 `Path`/`Brush`/`Stroke`，实现滚动期零逐帧分配；`AgentMainScreen.kt` 将 `SearchBar` 的 `shadowProgress` 拆进独立 `HomeSearchBarSlot` + 5% 量化 `derivedStateOf`，避免滚动逐像素重组父作用域。
+   - 新增 `LocalCouiLiveBlurEnabled`：`LOW_END` 档关闭顶栏 AGSL 模糊、搜索栏双胶囊着色器、液态玻璃底栏与 Kawase 弹窗，改用 56dp 轻描边纯色胶囊底栏与纯渐变顶栏，实现零离屏采样、零 AGSL 着色器开销。
+3. **后端线程解耦、缓存与低内存保护**：
+   - 新增 `AppExecutors.java` 共享低优先级 IO 线程池；`MainActivity`（`refreshA11y` 的 `RootShell` 探测、`A11yGuard.check`、`refreshManageCounts`）、`AgentSettingsController.refreshDynamic`、`A11yGuard`（周期自检降至 15s）全部迁出主线程，彻底消除 500ms–1000ms 主线程卡死。
+   - `KeepAliveGuide.guardProcessAlive` 改用 `ActivityManager.getRunningAppProcesses()` + 3s TTL 缓存，替代主线程遍历 `/proc`；`TaskHistory`、`MemoryStore`、`FlowMemory` 统一加 `mtime + length` 内存缓存。
+   - 低内存设备（≤4.4GB RAM 或 `低配流畅` 档）跳过冷启动 180MB Whisper 离线模型预加载（改为点语音按需加载）；`AgentEngine.bmpToDataUrl` 与 `afterShot` 立即回收中间 `Bitmap` 并在低内存设备收紧截图上限至 `864px`。
+4. **Release R8 压缩与 ART Profile**：
+   - `app/build.gradle.kts` 的 `release` 开启 `isMinifyEnabled = true`、`isShrinkResources = true` 与 `app/proguard-rules.pro`（保留 `WhisperAsr` JNI 签名与配置类），APK 体积压缩至 **2.87 MB**。
+
+### 一加 15（PLK110 · 165Hz）真机 `dumpsys gfxinfo` 对比
+
+| 指标 | 优化前（Debug） | 旗舰高刷（165Hz Release） | 低配流畅（零着色器 Release） |
+|---|---:|---:|---:|
+| 冷启动耗时 | — | **228ms** | **217ms** |
+| Janky frames | 5.59%（88/1574） | **1.37%**（19/1382，-75%） | **0.40%**（5/1254，-93%） |
+| Janky frames (legacy) | 55.15% | **14.98%**（-73%） | **1.83%**（-97%） |
+| 50th / 90th / 95th / 99th | 9 / 16 / 20 / 38 ms | **8 / 10 / 11 / 17 ms** | **5 / 7 / 8 / 10 ms** |
+| Slow UI thread | 72 | **7**（-90%） | **2**（-97%） |
+| 500ms / 1000ms 主线程停顿 | 1 + 1 | **0 + 0** | **0 + 0** |
+| GPU 50th / 90th / 99th | 4 / 6 / 24+ ms | **4 / 5 / 8 ms** | **3 / 4 / 8 ms** |
+
+## 6. 横屏与宽屏响应式适配（2026-12-29）
+
+针对横屏手机（如 `PLK110` 横屏 `2772×1272 / 792dp×363dp`）与宽屏设备完成全链路响应式适配：
+
+- **挖孔全屏无黑边**：`CouiThemeEngine.applySystemBars` 开启 `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`（API 28–29 回退 `SHORT_EDGES`），画布无缝铺满左侧摄像头挖孔区，内容由 `CouiScaffold` 的 `displayCutout` insets 自动安全避让。
+- **无缝原地旋转**：5 个手机 Activity 在 `AndroidManifest.xml` 声明 `configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"`，`AgentCouiTheme` 监听 `LocalConfiguration.current`，横竖屏切换零重建、不丢已输文字/Tab/弹窗、不重编着色器。
+- **横屏紧凑顶栏与底栏**：`CollapsingTopAppBar`、`LargeTopAppBar`、`NavigationBar` 与低配纯色底栏在 `screenHeightDp < 480` 时自动收紧展开标题高度与上下边距，显著增加横屏正文可视区；`AgentCouiDialog` 横屏改为居中浮层弹窗（`CouiDialogPlacement.Center`）；`AssistActivity` 底抽屉输入区紧凑化。
+- **全 5 页逐行等高对称双栏网格**：在 `CouiPageComponents` 新增 `LocalCouiGroupHorizontalMargin` 与 `LocalCouiGroupFillHeight`，通过 `AgentSymmetricRow`（`IntrinsicSize.Max` + 等高卡片拉伸）确保横屏同一行左右卡片顶边/底边像素级齐平，严格保持 `16dp` 外边距与 `16dp` 栏间距：
+  - 首页：第 1 行左「告诉我要做什么」对右「试试点一句（2×2 软灰快捷磁贴）」等高且首屏不遮挡按钮；第 2 行左「助手状态（2 项）」对右「安全放心用（2 项）」完全等高；搜索结果页同步等高双栏；
+  - 功能页：第 1 行「任务与记忆（2 项）」对「授权与限制（2 项）」，第 2 行「账号与额度（2 项）」对「检查与帮助（2 项）」，底部通栏「完整设置」；
+  - 设置页：第 1 行「外观与主题」对「我的账号」等高，第 2 行「性能与刷新率」对「让助手稳定工作」等高，第 3 行通栏「高级设置」；
+  - 登录页 / 充值页：左右主卡片等高齐平，充值状态条通栏置底。
+
+
+

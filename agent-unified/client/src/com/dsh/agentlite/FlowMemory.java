@@ -36,19 +36,33 @@ public final class FlowMemory {
 
     private FlowMemory() { }
 
+    private static List<FlowPlan.Record> sCache;
+    private static long sCacheStamp = -1L;
+    private static long sCacheLen = -1L;
+
     private static File file(Context ctx) {
         return new File(ctx.getFilesDir(), "flowmem.json");
     }
 
     // ======================= 读 =======================
 
-    /** 全部记录（按写入顺序；越靠后越新）。 */
+    /** 全部记录（按写入顺序；越靠后越新）。带文件修改时间+长度内存缓存，避免切页高频读盘。 */
     public static synchronized List<FlowPlan.Record> list(Context ctx) {
+        File f = file(ctx);
+        if (!f.exists()) {
+            sCache = null;
+            sCacheStamp = -1L;
+            sCacheLen = -1L;
+            return new ArrayList<>();
+        }
+        long stamp = f.lastModified();
+        long len = f.length();
+        if (sCache != null && sCacheStamp == stamp && sCacheLen == len) {
+            return new ArrayList<>(sCache);
+        }
         List<FlowPlan.Record> out = new ArrayList<>();
         try {
-            File f = file(ctx);
-            if (!f.exists()) return out;
-            byte[] buf = new byte[(int) f.length()];
+            byte[] buf = new byte[(int) len];
             java.io.FileInputStream in = new java.io.FileInputStream(f);
             int off = 0, n;
             while (off < buf.length && (n = in.read(buf, off, buf.length - off)) > 0) off += n;
@@ -65,12 +79,17 @@ public final class FlowMemory {
                 }
                 out.add(r);
             }
+            sCache = new ArrayList<>(out);
+            sCacheStamp = stamp;
+            sCacheLen = len;
         } catch (Exception e) {
+            sCache = null;
+            sCacheStamp = -1L;
+            sCacheLen = -1L;
             // 文件损坏 → 备份现场后当作空库：记忆库是加速手段，读不出来就不加速，
             // 绝不能让一条坏记录把整个任务拦死在启动阶段。备份文件让用户与排障
             // 能区分「没有记录」与「记录损坏」（此前两者不可区分，2026-10-02 审计 P1-B）。
             try {
-                File f = file(ctx);
                 if (f.exists()) {
                     File bak = new File(f.getParentFile(), "flowmem.json.corrupt");
                     if (!bak.exists() && f.renameTo(bak)) {
@@ -276,7 +295,13 @@ public final class FlowMemory {
                 w.write(arr.toString());
                 w.close();
             }
+            sCache = new ArrayList<>(all);
+            sCacheStamp = target.lastModified();
+            sCacheLen = target.length();
         } catch (Exception e) {
+            sCache = null;
+            sCacheStamp = -1L;
+            sCacheLen = -1L;
             // 写失败不抛：记忆库是加速手段，写不进去只意味着下次还要走模型，任务本身不受影响。
             // 但「不拦任务」不等于「不可见」——诊断日志必须留痕（此前是静默空操作）。
             android.util.Log.w("FlowMemory", "记忆库写入失败（本次增量丢失，任务不受影响）: " + e);

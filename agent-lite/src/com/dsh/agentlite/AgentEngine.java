@@ -777,8 +777,11 @@ public class AgentEngine {
                 // ——2026-09-18「让 Agent 给朋友圈点赞做不到」的直接原因就是图标被缩到 ~16px，模型只能盲点。
                 // 故这类场景提高分辨率与质量：token 会变多，但没有别的信息可用。
                 boolean a11yBlind = zeroNodeSteps >= 1 || nodes.size() < 5;
-                // 纯视觉时用原始宽度：点赞/收藏这类图标只有几十像素，任何缩放都会让它认不出来
-                String dataUrl = bmpToDataUrl(bmp, a11yBlind ? 1216 : 480, a11yBlind ? 78 : 45);
+                boolean lowRam = com.dsh.agentlite.perf.DevicePerfProfile.isLowRamDevice(app);
+                // 纯视觉时保持足够分辨率以辨认小图标；低内存设备适度收紧尺寸与画质，避免 OOM 与 GC 抖动
+                int maxW = a11yBlind ? (lowRam ? 864 : 1216) : (lowRam ? 440 : 480);
+                int jpegQ = a11yBlind ? (lowRam ? 72 : 78) : 45;
+                String dataUrl = bmpToDataUrl(bmp, maxW, jpegQ);
                 if (dataUrl != null) {
                     shotFails = 0;
                     lastVisualFp = visualFingerprint(bmp);
@@ -1129,6 +1132,7 @@ public class AgentEngine {
                 // 动作后的截图必须是新采样，不能复用动作前摘要，否则连续动作会被伪装成无变化。
                 Bitmap afterShot = svc.screenshot();
                 String afterVisual = visualFingerprint(afterShot);
+                if (afterShot != null) afterShot.recycle();
                 if (afterVisual != null) {
                     lastVisualFp = afterVisual;
                     fpNowForWatchdog = afterVisual;
@@ -2692,22 +2696,26 @@ public class AgentEngine {
         }
     }
 
-    /** Bitmap → 降采样 JPEG data URL。 */
+    /** Bitmap → 降采样 JPEG data URL（立刻回收缩放中间位图，避免低内存设备堆积原生堆）。 */
     public static String bmpToDataUrl(Bitmap bmp, int maxWidth, int quality) {
         if (bmp == null) return null;
+        Bitmap scaled = bmp;
         try {
-            Bitmap scaled = bmp;
             if (bmp.getWidth() > maxWidth) {
                 float ratio = (float) maxWidth / bmp.getWidth();
                 scaled = Bitmap.createScaledBitmap(bmp, maxWidth,
                         Math.round(bmp.getHeight() * ratio), true);
             }
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream(32 * 1024);
             scaled.compress(Bitmap.CompressFormat.JPEG, quality, buf);
             return "data:image/jpeg;base64," +
                     Base64.encodeToString(buf.toByteArray(), Base64.NO_WRAP);
         } catch (Exception e) {
             return null;
+        } finally {
+            if (scaled != null && scaled != bmp && !scaled.isRecycled()) {
+                scaled.recycle();
+            }
         }
     }
 }

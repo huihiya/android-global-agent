@@ -51,6 +51,7 @@ public class AssistActivity extends ComponentActivity {
             couiAssist = new AgentAssistUiState();
             couiAssist.setThemeMode(CouiThemeEngine.themeMode(this));
             couiAssist.setPaletteId(prefs.couiPaletteId());
+            couiAssist.setPerfMode(prefs.perfMode());
             AgentCouiHost.mountAssist(this, couiAssist, new AgentAssistCallbacks() {
                 @Override public void onDismiss() { finish(); }
                 @Override public void onToggleMic() { toggleMic(); }

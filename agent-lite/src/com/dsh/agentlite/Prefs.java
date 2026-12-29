@@ -26,6 +26,16 @@ public final class Prefs {
     public String baseUrl() {
         return sp.getString("base_url", DevConfig.BASE_URL);
     }
+    /** 渲染与高刷档位："auto"（自动适配设备）/ "high"（旗舰高刷）/ "low"（低配流畅省电）。 */
+    public String perfMode() {
+        String m = sp.getString("perf_mode", "auto");
+        if ("high".equals(m) || "low".equals(m)) return m;
+        return "auto";
+    }
+    public void setPerfMode(String mode) {
+        String v = ("high".equals(mode) || "low".equals(mode)) ? mode : "auto";
+        sp.edit().putString("perf_mode", v).apply();
+    }
     public String apiKey()      { return sp.getString("api_key", DevConfig.API_KEY); }
     public String model()       { return sp.getString("model", DevConfig.MODEL); }
     // asrModel() 见下方「单模型模式」节（受单模型收敛影响）

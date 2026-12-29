@@ -38,6 +38,7 @@ import kotlin.random.Random
 
 private const val BlurOffsetPx = 2f
 private const val SigmaScale = 0.57735f
+private const val FixedDitherSeed = 0.37f
 
 internal data class CouiGradientTint(val color: Color, val opacity: Float, val dark: Boolean)
 
@@ -184,6 +185,8 @@ private class CouiGradientRenderer(
     }
     private var lastSize = IntSize.Zero
     private var lastHeight = Float.NaN
+    private var lastTint: CouiGradientTint? = null
+    private var effectsInitialized = false
     private var recordedSize = IntSize.Zero
     private var recordedLayoutDirection: LayoutDirection? = null
 
@@ -218,26 +221,30 @@ private class CouiGradientRenderer(
     }
 
     private fun updateEffects(size: IntSize, tint: CouiGradientTint?) {
-        val geometryChanged = lastSize != size || lastHeight != height
+        val geometryChanged = !effectsInitialized || lastSize != size || lastHeight != height
+        val tintChanged = !effectsInitialized || lastTint != tint
+        if (!geometryChanged && !tintChanged) return
         val gradientHeight = if (gradientSpeed == null) fadeHeightPx else height
-        // 原厂每次执行卷积时取一个百分位种子，两遍共用。
-        val noiseSeed = Random.nextInt(101) / 100f
         shaders.forEachIndexed { index, shader ->
+            val needsUpdate = geometryChanged || (index == 1 && tint != null && tintChanged)
+            if (!needsUpdate) return@forEachIndexed
             if (geometryChanged) {
                 shader.setFloatUniform("inputSize", size.width.toFloat(), size.height.toFloat())
                 shader.setFloatUniform("gradientTop", padding + height - gradientHeight)
                 shader.setFloatUniform("gradientHeight", gradientHeight)
+                shader.setFloatUniform("in_random", FixedDitherSeed)
             }
             if (index == 1 && tint != null) {
                 shader.setGradientTint(tint, padding, height)
             }
-            shader.setFloatUniform("in_random", noiseSeed)
-            // RenderEffect 保存 uniform 快照，种子随绘制录制更新。
+            // 仅在尺寸或着色彩度变化时更新 RenderEffect 快照，避免 165Hz 滚动时每帧重建两次原生 Shader 管线。
             passes[index].renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "child")
                 .asComposeRenderEffect()
         }
+        effectsInitialized = true
         lastSize = size
         lastHeight = height
+        lastTint = tint
     }
 }
 

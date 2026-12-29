@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.widget.Toast
 import com.dsh.agentlite.coui.CouiThemeEngine
+import com.dsh.agentlite.perf.DevicePerfProfile
 import com.dsh.agentlite.ui.AgentSettingsCallbacks
 import com.dsh.agentlite.ui.AgentSettingsUiState
 import java.util.Locale
@@ -27,6 +28,9 @@ class AgentSettingsController(
   fun loadInitial() {
     state.themeMode = CouiThemeEngine.themeMode(activity)
     state.paletteId = prefs.couiPaletteId()
+    val pm = prefs.perfMode()
+    state.perfMode = pm
+    state.perfSummary = DevicePerfProfile.resolve(activity, pm).summaryLabel
     state.baseUrl = prefs.baseUrl()
     state.apiKey = prefs.apiKey()
     state.model = prefs.model()
@@ -47,11 +51,44 @@ class AgentSettingsController(
   fun refreshDynamic(fetchQuota: Boolean = false) {
     state.themeMode = CouiThemeEngine.themeMode(activity)
     state.paletteId = prefs.couiPaletteId()
+    val pm = prefs.perfMode()
+    state.perfMode = pm
+    state.perfSummary = DevicePerfProfile.resolve(activity, pm).summaryLabel
     refreshTokens()
-    refreshDisplay()
-    refreshKeepAlive()
     refreshAccount()
-    refreshSyncStatus()
+    // 将系统保活检查、显示形态采集、同步地址拼接全部放到后台 IO 线程，避免切 Tab / 回前台时卡顿 165Hz 帧率
+    val appCtx = activity.applicationContext
+    val calib = lastCalib
+    AppExecutors.io {
+      val keepAliveTxt = KeepAliveGuide.summary(appCtx) + "\n" + KeepAliveGuide.advice(appCtx)
+      val a11yOk = KeepAliveGuide.a11yBound()
+      val batteryOk = KeepAliveGuide.ignoringBattery(appCtx)
+      AgentA11yService.refreshSpec()
+      val spec = AgentA11yService.spec()
+      val dispTxt = if (spec == null) {
+        "无障碍服务未连接，无法采集"
+      } else {
+        if (calib.isNotEmpty()) "$spec\n\n校准结果：\n$calib" else spec.toString()
+      }
+      val syncOn = prefs.syncEnabled()
+      val syncHintTxt = if (syncOn) {
+        "开启中：任务历史与显式记忆会上传到账号（同账号设备可共享）"
+      } else {
+        "关闭后只存本机，不上传服务器"
+      }
+      val syncStatusTxt = (if (syncOn) "同步已开启" else "同步已关闭（只存本机）") +
+        "\n${prefs.syncStatus()}\n服务器：${SyncClient.serverBase(appCtx)}"
+      AppExecutors.main {
+        if (activity.isFinishing || activity.isDestroyed) return@main
+        state.keepAliveText = keepAliveTxt
+        state.a11yOk = a11yOk
+        state.batteryOk = batteryOk
+        state.displayText = dispTxt
+        state.syncEnabled = syncOn
+        state.syncHint = syncHintTxt
+        state.syncStatus = syncStatusTxt
+      }
+    }
     if (fetchQuota) refreshQuotaFromServer(byUser = false)
   }
 
@@ -171,6 +208,16 @@ class AgentSettingsController(
     prefs.setCouiPaletteId(paletteId)
     state.paletteId = paletteId
     onAppearanceChanged?.invoke()
+  }
+
+  override fun onPerfModeChanged(mode: String) {
+    prefs.setPerfMode(mode)
+    state.perfMode = mode
+    val resolved = DevicePerfProfile.resolve(activity, mode)
+    state.perfSummary = resolved.summaryLabel
+    DevicePerfProfile.applyWindowRefreshRate(activity, resolved)
+    onAppearanceChanged?.invoke()
+    toast("已切换：${resolved.summaryLabel}")
   }
 
   override fun onOpenLogin() {

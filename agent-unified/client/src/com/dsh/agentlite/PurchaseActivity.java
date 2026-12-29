@@ -109,6 +109,7 @@ public final class PurchaseActivity extends ComponentActivity {
             couiPurchase = new AgentPurchaseUiState();
             couiPurchase.setThemeMode(CouiThemeEngine.themeMode(this));
             couiPurchase.setPaletteId(prefs.couiPaletteId());
+            couiPurchase.setPerfMode(prefs.perfMode());
             AgentCouiHost.mountPurchase(this, couiPurchase, new AgentPurchaseCallbacks() {
                 @Override public void onBack() { finish(); }
                 @Override public void onSaveOrClearKey() { onSecondaryAction(); }
@@ -489,6 +490,7 @@ public final class PurchaseActivity extends ComponentActivity {
         if (couiPurchase != null) {
             couiPurchase.setThemeMode(CouiThemeEngine.themeMode(this));
             couiPurchase.setPaletteId(prefs.couiPaletteId());
+            couiPurchase.setPerfMode(prefs.perfMode());
             couiPurchase.setQuotaText(txt);
             return;
         }

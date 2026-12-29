@@ -20,12 +20,14 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.itos.coui.effect.LocalCouiLiveBlurEnabled
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -63,6 +65,11 @@ fun Scaffold(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val backdrop = rememberCouiBackdrop()
+    val liveBlur = LocalCouiLiveBlurEnabled.current
+    SideEffect {
+        backdrop.setIsolateWhenIdle(liveBlur)
+        backdrop.setSkipRecordWhenIdle(!liveBlur)
+    }
     val remainingInsets = remember(windowInsets) { MutableWindowInsets(windowInsets) }
     val contentPadding = remember { ScaffoldPadding() }
     val body: @Composable () -> Unit = remember(content, backdrop, containerColor) { {
